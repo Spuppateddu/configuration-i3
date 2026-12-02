@@ -8,6 +8,10 @@
   "$HOME/.i3rc/eww/scripts/network.sh")
 (deflisten vol :initial '{"level":0,"muted":false}'
   "$HOME/.i3rc/eww/scripts/volume.sh")
+;; GPU load (scripts/gpu.sh): NVIDIA or AMD only. No readable GPU: has=false,
+;; and the segment stays hidden.
+(deflisten gpu :initial '{"has":false,"pct":0,"tip":""}'
+  "$HOME/.i3rc/eww/scripts/gpu.sh")
 ;; Waiting apt updates, from best-linux-environment's `b-update --count`. It
 ;; caches the number until apt or dpkg change, so polling it is cheap. No
 ;; b-update on this machine: "0", and the segment stays hidden.
@@ -153,6 +157,10 @@
     (box :space-evenly false
       (label :class "icon peach" :text "󰻠")
       (label :class "val cpu" :xalign 0 :text "CPU ${round(EWW_CPU.avg, 1)}%"))
+    ;; Guard on a `box`: eww drops :visible on a defwidget.
+    (box :space-evenly false :visible {gpu.has} :tooltip {gpu.tip}
+      (label :class {gpu.pct >= 90 ? "icon red" : "icon green"} :text "󰢮")
+      (label :class "val gpu" :xalign 0 :text "GPU ${gpu.pct}%"))
     (box :space-evenly false
       (label :class "icon yellow" :text "󰍛")
       ;; No decimal on the total: it would push the string past .val.ram's

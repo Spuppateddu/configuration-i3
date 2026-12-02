@@ -20,6 +20,10 @@ WSMON=17       # px the other-monitor marker glyph adds to each detached card
 WSTILE=18      # px of one workspace tile (.ws min-width in eww.scss)
 WSGAP=4        # px between tiles (wscard's :spacing in eww.yuck)
 TITLE_MIN=16
+# px the GPU segment adds (icon + .val margin + .val.gpu min-width + scr.group),
+# only on a machine where scripts/gpu.sh draws it. Asked once: GPUs don't come and go.
+GPU_COST=0
+[ "$("$REPO/eww/scripts/gpu.sh" --detect 2>/dev/null)" = none ] || GPU_COST=75
 # The slot is a TARGET (`tw` per tier below), not "whatever is left over" — the
 # leftover only caps it on a narrow output. `tw` is the one number to change.
 
@@ -86,6 +90,7 @@ emit() {
     # `base` = px of all but the title and the workspace tiles; `ipad` is an
     # island's padding-x. Over-estimating it only under-fills, so these run high.
     # It includes the CPU/RAM/disk slots (eww.scss .val.*): resize one, adjust both.
+    # The GPU slot is GPU_COST, added below, since only some machines draw it.
     if   [ "$w" -ge 1800 ]; then
         LAY_TIER=wide;    gap=6 group=8 item=3 tray=120 base=1080 ipad=8 tw=40
     elif [ "$w" -ge 1500 ]; then
@@ -116,7 +121,7 @@ emit() {
 
     # `tw` unless the output genuinely cannot fit it; the floor keeps the slot
     # readable even then (a few chars of overflow beat an unusable stub).
-    LAY_TITLE=$(( ((w - base - wscost - MARGIN) * 100) / CHAR100 ))
+    LAY_TITLE=$(( ((w - base - GPU_COST - wscost - MARGIN) * 100) / CHAR100 ))
     [ "$LAY_TITLE" -gt "$tw" ] && LAY_TITLE=$tw
     [ "$LAY_TITLE" -lt "$TITLE_MIN" ] && LAY_TITLE=$TITLE_MIN
 

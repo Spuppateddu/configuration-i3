@@ -187,6 +187,7 @@ progressbar.pbar.horizontal progress { min-width: 1px; }
 // Measured at the 11px bar font: ~5.1px a character (letter-spacing -1px).
 // Sized to the worst case and no more: a wider slot shows as an empty gap.
 .val.cpu     { min-width: 54px; }  // fits "CPU 100.0%"
+.val.gpu     { min-width: 44px; }  // fits "GPU 100%"
 .val.ram     { min-width: 74px; }  // fits "RAM 100.2/125G" (14 chars, the worst case)
 .val.disk    { min-width: 48px; }  // fits "DISK 100%"
 .val.bat     { min-width: 34px; }  // fits "100%"
