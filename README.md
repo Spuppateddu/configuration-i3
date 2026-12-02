@@ -99,16 +99,17 @@ shrunk to fit. Fullscreen windows and flameshot are left alone.
 | | floating window | tiled window |
 |---|---|---|
 | `$mod+Shift+h` / `l` | one step left / right over five stops — left edge, halfway, centre, halfway, right edge — same size; stops at the edge | move it left / right |
-| `$mod+Shift+k` | one step bigger on the ladder full → half → tall → quarter → eighth, centred vertically, left edge kept; stops at full | move it up |
-| `$mod+Shift+j` | one step smaller on the same ladder, centred vertically, left edge kept; stops at eighth | move it down |
+| `$mod+Shift+k` | one step bigger on the ladder full → half → tall → small → tiny, centred vertically, left edge kept; stops at full | move it up |
+| `$mod+Shift+j` | one step smaller on the same ladder, centred vertically, left edge kept; stops at tiny | move it down |
 
 The ladder's steps: **full** (the whole screen below the bar — still a floating
 window, not fullscreen), **half** (50% × 100% of the screen; only the
 size changes, the left edge stays), **tall**
-(45% × 100%), **quarter** (50% × 50%, one of the four parts of the screen cut
-in two both ways), **eighth** (25% × 50%, the quarter cut in two — a small,
-almost square window on a wide screen). A window in none of these shapes goes to tall on `k` and to
-quarter on `j`.
+(45% × 100%), **small** (30% × 80%: about the size of a quarter of the
+screen, but turned upright, taller than wide), **tiny** (21% × 57%: half the
+area of small, same upright shape, but never under 500 px wide, the smallest
+Firefox accepts). A window in none of these shapes
+goes to tall on `k` and to small on `j`.
 
 The arrow keys (`$mod+Shift+←↓↑→`) never snap: on a floating window they nudge
 it a few pixels. `$mod+Shift+space` tiles the focused window, and `Super+Down`
@@ -187,10 +188,11 @@ I3RC_VMAX_W_PCT=100   # width of the full shape (top of the $mod+Shift+j/k ladde
 I3RC_VMAX_H_PCT=100   # ...and its height
 I3RC_HALF_W_PCT=50    # the half shape (second rung of the ladder), % of the same
 I3RC_HALF_H_PCT=100   # ...and its height
-I3RC_QUARTER_W_PCT=50 # the quarter shape (fourth rung), % of the same
-I3RC_QUARTER_H_PCT=50 # ...and its height
-I3RC_EIGHTH_W_PCT=25  # the eighth shape (bottom rung), % of the same
-I3RC_EIGHTH_H_PCT=50  # ...and its height
+I3RC_SMALL_W_PCT=30   # the small shape (fourth rung), % of the same
+I3RC_SMALL_H_PCT=80   # ...and its height
+I3RC_TINY_W_PCT=21    # the tiny shape (bottom rung), % of the same
+I3RC_TINY_H_PCT=57    # ...and its height
+I3RC_TINY_MIN_W_PX=500 # tiny is never narrower than this (Firefox's minimum)
 I3RC_PLACE_COLS=9     # candidate spots across the screen; 1 = always centred
 I3RC_PLACE_ROWS=1     # ...and down it; 1 = vertically centred
 I3RC_MAX_COVER_PCT=25 # how much of the window you came from a new one may hide

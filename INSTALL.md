@@ -338,8 +338,8 @@ If the top bar doesn't appear:
 | `$mod+f` | Fullscreen |
 | `$mod+h/j/k/l` | Focus left/down/up/right |
 | `$mod+Shift+h/l` | Floating: one step left/right over five stops (left edge, halfway, centre, halfway, right edge), same size; stops at the edge — tiled: move window |
-| `$mod+Shift+k` | Floating: one step bigger, full ← half ← tall ← quarter ← eighth (full is below the bar, not fullscreen) — tiled: move window |
-| `$mod+Shift+j` | Floating: one step smaller, full → half → tall → quarter (50% × 50%) → eighth (25% × 50%) — tiled: move window |
+| `$mod+Shift+k` | Floating: one step bigger, full ← half ← tall ← small ← tiny (full is below the bar, not fullscreen) — tiled: move window |
+| `$mod+Shift+j` | Floating: one step smaller, full → half → tall → small (30% × 80%, the quarter turned upright) → tiny (21% × 57%, at least 500 px wide for Firefox) — tiled: move window |
 | `$mod+Shift+←↓↑→` | Move window, never snaps (nudges a floating one) |
 | `$mod+Shift+space` | Float ↔ tile the focused window |
 | `$mod+Control+space` | Float ↔ tile the **whole desktop**, open windows included (reloads i3) |
