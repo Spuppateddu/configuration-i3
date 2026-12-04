@@ -172,9 +172,9 @@ progressbar.pbar.horizontal progress { min-width: 1px; }
 .icon, .icon * { font-size: 15px; }
 
 // The icon-to-its-own-value gap is a CONSTANT, never a density tier's job.
-// It used to be the parent box's :spacing {scr.item}, which the tier picked
-// (3px wide/compact, 6px dense) — so the identical pair rendered tight on a
-// 1920 laptop and roomy on a 1366 one, and tuning either tier moved the other.
+// Left to the parent box's :spacing {scr.item}, which the tier picks (3px
+// wide/compact, 6px dense), the identical pair renders tight on a 1920 laptop
+// and roomy on a 1366 one, and tuning either tier moves the other.
 // Owning it here means it looks the same on every output, forever; the tiers
 // still scale the gaps *between* segments (scr.gap / scr.group), which is the
 // only spacing that should react to width.
