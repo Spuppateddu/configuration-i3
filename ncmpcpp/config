@@ -11,8 +11,11 @@ browser_display_mode               = columns
 autocenter_mode                    = yes
 centered_cursor                    = yes
 progressbar_look                   = "━━─"
-progressbar_color                  = "240"
-progressbar_elapsed_color          = "208"
+# The progress bar's two colours are not here: best-linux-environment writes
+# them to ~/.ncmpcpp/config from its settings.local (i3's focused colour for the
+# part played, the unfocused one for the rest). ncmpcpp reads that file too, but
+# refuses an option set in both ("option already set"), so they live there only.
+# Without that file ncmpcpp uses its own colours.
 
 now_playing_prefix                 = "$b$8"
 now_playing_suffix                 = "$/b$9"
