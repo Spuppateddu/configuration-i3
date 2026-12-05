@@ -14,10 +14,10 @@ font pango:Cascadia Code NF 10
 # ── Autostart ─────────────────────────────────────────────────────────────
 exec --no-startup-id dex --autostart --environment i3
 exec --no-startup-id xss-lock --transfer-sleep-lock -- ~/.i3rc/scripts/lock.sh --nofork
-# Refresh rates. The ultrawide's EDID marks 60Hz as preferred, so X picks that
-# on its own and the 100Hz mode has to be asked for by name; DP-4 already comes
-# up at its 144Hz preferred. Positions are pinned so the pair can't reshuffle.
-exec_always --no-startup-id xrandr --output DP-4 --primary --mode 1920x1080 --rate 144 --pos 0x0 --output DP-2 --mode 3440x1440 --rate 100 --pos 1920x0
+# Monitor layout, resolution and refresh rate: not here. best-linux-environment's
+# b-monitor-layout (~/.i3rc/11-monitor-layout.local) restores the layout saved for
+# these monitors, or the best resolution and rate. A fixed xrandr line here fought
+# it at every login and reload, and left the wallpaper painted for the wrong layout.
 
 exec_always --no-startup-id picom --config ~/.i3rc/picom/picom.conf
 # Second -config = this machine's font size (git-ignored, from
