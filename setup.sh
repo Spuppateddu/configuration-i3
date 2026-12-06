@@ -176,6 +176,27 @@ else
     fi
 fi
 
+# ── 1b. Brightness keys need the 'video' group ────────────────────────────
+# The XF86MonBrightness* binds run brightnessctl as you. Its udev rule makes
+# /sys/class/backlight/*/brightness writable by group 'video' only, and the
+# Ubuntu build does not fall back to logind, so outside that group the keys fail
+# with "Permission denied" (seen on the ThinkPads penelope and pallante).
+# Only laptops have a backlight; a desktop is skipped.
+if ! compgen -G '/sys/class/backlight/*' >/dev/null; then
+    skip "No backlight device — brightness keys not needed here."
+elif id -nG "$USER" | tr ' ' '\n' | grep -qx video; then
+    skip "$USER is already in the 'video' group (brightness keys)."
+elif $DRY_RUN; then
+    run sudo usermod -aG video "$USER"
+elif ! can_sudo; then
+    warn "sudo unavailable (non-interactive) — $USER not added to 'video'; brightness keys won't work."
+    warn "Run ~/.i3rc/setup.sh from a terminal to fix it."
+elif sudo usermod -aG video "$USER"; then
+    ok "Added $USER to the 'video' group — brightness keys work from the next login."
+else
+    warn "Could not add $USER to 'video' — run: sudo usermod -aG video $USER"
+fi
+
 # The font (Cascadia Code NF) and the cursor theme are cross-cutting and owned by
 # best-linux-environment (basic/50-fonts-cursor.sh), not here.
 
