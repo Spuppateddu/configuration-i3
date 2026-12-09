@@ -97,7 +97,11 @@ bindsym $mod+b exec --no-startup-id firefox --new-window
 bindsym $mod+n exec --no-startup-id firefox --private-window
 
 # App launcher (rofi drun) and window switcher.
-bindsym $mod+space exec --no-startup-id rofi -show drun -config ~/.i3rc/rofi/config.rasi
+# launch_here.py puts the app on the workspace rofi was opened on, even if you
+# moved on while it started. Set here, not in config.rasi: rofi expands no ~ there.
+bindsym $mod+space exec --no-startup-id rofi -show drun -config ~/.i3rc/rofi/config.rasi \
+    -run-command "$HOME/.i3rc/scripts/launch_here.py {cmd}" \
+    -run-shell-command "$HOME/.i3rc/scripts/launch_here.py {terminal} -e {cmd}"
 bindsym $mod+Tab   exec --no-startup-id sh -c 'rofi -show window -config ~/.i3rc/rofi/config.rasi && ~/.i3rc/scripts/warp_pointer.sh'
 
 # Toggle terminal (Alacritty) light/dark colour scheme.
