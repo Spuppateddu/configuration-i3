@@ -365,6 +365,7 @@ class Layers:
             # i3 grows a floating window to floating_minimum_size, in a frame of
             # its own: that frame must not take clicks either.
             self.x11.set_click_through(xid, True)
+            self.x11.set_invisible(xid)
             self.x11.flush()
             self.voids[output] = xid
         self.cmd.command(f'[id={xid}] move container to workspace "{workspace["name"]}"')

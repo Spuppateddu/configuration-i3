@@ -12,8 +12,11 @@
 # Both go on the frame as well as the client: the frame is what holds the border
 # and title bar, and picom may look at either window depending on the rule.
 #
-# It also makes the "void" window (create_void): 1x1, fully transparent, no
-# input. On an empty layer layers.py gives it the focus, because focusing the
+# It also makes the "void" window (create_void): no pixels and no input (empty
+# bounding and input shapes, on the frame too: set_invisible). Opacity 0 alone
+# is not enough: when picom unredirects for a fullscreen game nothing is
+# composited, and i3's 75x50 minimum size showed it as a black box.
+# On an empty layer layers.py gives it the focus, because focusing the
 # workspace itself makes i3 draw every window on it in the focused colour.
 # It lives as long as this X connection: the daemon's exit takes it away.
 #
@@ -25,6 +28,7 @@ import sys
 from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char_p, c_int,
                     c_long, c_uint, c_ulong, c_void_p)
 
+SHAPE_BOUNDING = 0
 SHAPE_INPUT = 2
 SHAPE_SET = 0
 UNSORTED = 0
@@ -145,6 +149,13 @@ class X11:
         x.XMapWindow(self.dpy, win)
         x.XSync(self.dpy, 0)
         return win
+
+    def set_invisible(self, win):
+        """Empty BOUNDING shape on the client and its frame: no pixel of it is
+        ever drawn, with or without a compositor. It can still hold the focus."""
+        for w in self._both(win):
+            self.xext.XShapeCombineRectangles(self.dpy, w, SHAPE_BOUNDING, 0, 0,
+                                              None, 0, SHAPE_SET, UNSORTED)
 
     def flush(self):
         self.x.XFlush(self.dpy)
