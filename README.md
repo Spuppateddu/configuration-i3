@@ -6,8 +6,9 @@ Gruvbox-dark background, picom compositing, dunst notifications, and
 mpd + ncmpcpp for offline music.
 
 **Windows float by default** — i3 runs here as a normal desktop, not a tiling
-WM. `$mod+Control+space` switches the whole desktop to plain tiling and back.
-See [Floating desktop](#floating-desktop) below.
+WM. `$mod+Control+space` switches the whole desktop to plain tiling and back,
+and `$mod+y` to the layer desktop and back.
+See [Floating desktop](#floating-desktop) and [Layer desktop](#layer-desktop) below.
 
 Floating, the default — windows overlap, each with its own title bar:
 
@@ -246,6 +247,64 @@ back to floating deletes the file, so the rolled unfocused colour returns.
 `$mod+Shift+h/j/k/l` and `$mod+r` keep working in tiling mode — with nothing
 floating, `float.sh` and `window_mode.py` always take their `move`/i3-resize
 branch.
+
+## Layer desktop
+
+A third desktop mode, on top of the floating one: `$mod+y` turns it on and off
+(`scripts/desktop_mode.sh layers-toggle`). Each monitor keeps **one workspace**,
+and every window on it belongs to a **layer, 1 to 9**. Each monitor has its own
+active layer, and starts on layer 1 with the windows you had in sight; its other
+workspaces with windows become layers 2, 3, ... in order.
+
+**Every layer stays in sight.** The active layer is on top and works as usual.
+The windows of the other layers stay where you left them, drawn as usual, but
+**clicks go through them** to whatever is below, and the keyboard never lands on
+them. So a terminal on layer 2 can sit next to the Firefox of layer 1, with
+Firefox still readable. Behind the active layer the others go round in a ring:
+from layer 2 you see 3 right behind it, then 4, ..., then 1; from the last layer
+in use, 1 comes right behind.
+
+| Key | In the layer desktop | Elsewhere (unchanged) |
+|---|---|---|
+| `$mod+1` … `$mod+9` | show layer n | workspace n |
+| `$mod+Shift+1` … `9` | send the window to layer n, and follow it there | `float.sh send n` |
+| `$mod+Control+←/→` | previous / next layer | previous / next workspace |
+| `$mod+0`, `$mod+Shift+0` | nothing (no layer 10) | workspace 10 |
+| `$mod+o` | focus the other monitor | the same |
+| `$mod+Shift+o` | send the window to the other monitor, into its active layer | the same, then `float.sh fit` |
+| `$mod+h/j/k/l`, `$mod+←↓↑→` | focus by position, among the active layer only | among every window |
+
+The bar shows **layers instead of workspaces**: the ones holding a window, plus
+the active one (click one to go there), and the "visible / all" counter counts
+the active layer only. On an empty layer no window is focused: the keyboard goes
+to an invisible 1x1 window, so every border shows the unfocused colour.
+
+A **fullscreen** window (a game, a video) works as usual in its layer. Leave
+that layer and it drops out of fullscreen, still in sight; come back and it is
+fullscreen again.
+
+How it works:
+
+- [`scripts/layers.py`](./scripts/layers.py) — the daemon (`exec_always`; it
+  exits at once when the mode is off). It sleeps until i3 sends it an event, so
+  at rest it costs no CPU (about 17 MB of memory, ~5 ms to switch a layer). The
+  layer of a window is an i3 mark, `layer<N>_<con_id>`, so it survives
+  `$mod+Shift+r`; the active layer of each monitor is in `$XDG_RUNTIME_DIR/i3rc-layers.json`.
+- [`scripts/layers_x11.py`](./scripts/layers_x11.py) — the X11 side, in plain
+  ctypes (libX11 + libXext, nothing to install): the empty input shape that lets
+  clicks through, the `_I3_LAYER_INACTIVE` property, and the invisible focus
+  holder (class `i3rc-layer-void`). Nothing reads the property today; to fade
+  the other layers, put `"80:_I3_LAYER_INACTIVE@:32c = 1"` first in picom's
+  `opacity-rule`.
+- [`scripts/numkey.sh`](./scripts/numkey.sh) — the keys above. i3 keeps the
+  first binding of a key, so a mode cannot rebind `$mod+1` from a `.local`
+  file; the keys call this script, which checks the mode at each press.
+- `~/.i3rc/85-layer-mode.local` — its presence is the mode (git-ignored, like
+  `90-tiling-mode.local`). best-linux-environment's `BLE_I3_DESKTOP=layers`
+  makes it the default.
+
+**Emergency exit:** if a window is ever left unclickable, run
+`~/.i3rc/scripts/layers.py exit` — every window back to normal, daemon stopped.
 
 ## Machine-specific settings
 

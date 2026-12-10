@@ -4,6 +4,11 @@
 
 # Never leaves the focused monitor: nothing that way means focus stays put (a
 # wall). Switching monitor is only done with the output focus keys.
+#
+# In the layer desktop ($mod+y, layers.py) only the windows of the focused
+# window's layer — the active one — are candidates: the others take no clicks,
+# so they must take no keyboard focus either. A window's layer is its mark
+# layer<N>_<con_id>; one with no mark yet counts as the active layer.
 
 set -u
 
@@ -11,6 +16,9 @@ dir="${1:-}"
 [[ "$dir" =~ ^(left|right|up|down)$ ]] || { echo "usage: $0 left|right|up|down" >&2; exit 2; }
 
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LAYER_FILE=${I3RC_LAYER_FILE:-$HOME/.i3rc/85-layer-mode.local}
+layers=false
+[ -e "$LAYER_FILE" ] && layers=true
 
 # Two centres are level on an axis when closer than this percent of the smaller
 # window there (at least LEVEL_PX). Level on both: a pile.
@@ -44,6 +52,8 @@ def room: (if $dir == "left" or $dir == "right" then ["splith", "tabbed"]
            else ["splitv", "stacked"] end) as $lay
   | any(steps[]; (.layout as $l | $lay | index($l))
                  and (if $dir == "left" or $dir == "up" then .i > 0 else .i < .n - 1 end));
+# The layer digit from the layer<N>_<con_id> mark, "" when there is none.
+def layer: [(.marks // [])[] | select(test("^layer[1-9]_[0-9]+$"))] | (first // "") | .[5:6];
 def mid: { x: (.rect.x + .rect.width / 2), y: (.rect.y + .rect.height / 2) };
 # Forward axis and side axis for the direction, and the sign of "forward".
 def axes: if $dir == "left" or $dir == "right" then ["x", "y", "width", "height"]
@@ -59,7 +69,10 @@ def sign: if $dir == "left" or $dir == "up" then -1 else 1 end;
   else
     axes as [$f, $s, $fl, $sl]
     | ($cur | mid) as $c
+    | ($cur | layer) as $cl
     | [ $ws | win | select(.id != $cur.id)
+        | select(($layers | not) or (layer as $l | $l == $cl or $l == "" or $cl == ""))
+        | select(.window_properties.class != "i3rc-layer-void")
         | (mid) as $m
         | ((($m[$f] - $c[$f]) * sign)) as $fwd
         | (($m[$s] - $c[$s]) | fabs) as $side
@@ -89,7 +102,7 @@ def sign: if $dir == "left" or $dir == "up" then -1 else 1 end;
       end
   end'
 
-pick="$(i3-msg -t get_tree | jq -r --arg dir "$dir" \
+pick="$(i3-msg -t get_tree | jq -r --arg dir "$dir" --argjson layers "$layers" \
     --argjson lvl "$LEVEL_PX" --argjson pct "$LEVEL_PCT" --argjson sw "$SIDE_WEIGHT" "$JQ_PICK")"
 
 case "$pick" in

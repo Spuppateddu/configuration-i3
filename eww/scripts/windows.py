@@ -13,8 +13,14 @@
 # i3 sends no event when a floating window is moved or resized (by a command or
 # the mouse), so the tree is re-read every POLL_S as well as on each event, and
 # a line is printed only when a number changes.
+#
+# In the layer desktop ($mod+y, scripts/layers.py) only the active layer counts:
+# the other layers' windows take no clicks and cover nothing. Their layer is the
+# mark layer<N>_<con_id>, the active layer of each output is in layers.py's
+# state file, and layers.py's ticks are an event here too.
 import json
 import os
+import re
 import select
 import socket
 import struct
@@ -24,6 +30,37 @@ import time
 
 MIN_PX = int(os.environ.get("I3RC_VISIBLE_MIN_PX", "30"))
 POLL_S = 1.0
+
+LAYER_FILE = os.environ.get("I3RC_LAYER_FILE",
+                            os.path.expanduser("~/.i3rc/85-layer-mode.local"))
+LAYER_MARK = re.compile(r"^layer([1-9])_(\d+)$")
+
+
+def runtime_dir():
+    # Same rule as scripts/runtime_lib.sh and layers.py.
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    if not d or not os.path.isdir(d):
+        d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "i3rc")
+    return d
+
+
+def active_layers():
+    """{output: active layer} in the layer desktop, None outside it."""
+    if not os.path.exists(LAYER_FILE):
+        return None
+    try:
+        with open(os.path.join(runtime_dir(), "i3rc-layers.json")) as f:
+            return {k: int(v) for k, v in json.load(f).get("active", {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def layer_of(con):
+    for m in con.get("marks", ()):
+        hit = LAYER_MARK.match(m)
+        if hit and int(hit.group(2)) == con["id"]:
+            return int(hit.group(1))
+    return None
 
 
 # i3's IPC socket, spoken directly: no i3-msg process per read. Opened on first
@@ -117,16 +154,26 @@ def clickable(rect, above, area):
     return False
 
 
-def count(ws):
-    allw = list(leaves(ws))
+def count(ws, layer=None):
+    """layer: the active layer in the layer desktop, else None (every window).
+    A window with no layer mark yet counts as the active layer, as layers.py
+    will put it there."""
+    def live(con):
+        if any((w.get("window_properties") or {}).get("class") == "i3rc-layer-void"
+               for w in leaves(con)):
+            return False
+        return layer is None or all(layer_of(w) in (None, layer) for w in leaves(con))
+
+    allw = [w for w in leaves(ws) if live(w)]
     area = ws["rect"]
     fs = [w for w in allw if w.get("fullscreen_mode") == 1]
     if fs:
         return {"vis": 1, "all": len(allw)}
     # Bottom to top: (rect, window) pairs. A floating con is drawn as one frame.
-    stack = [(w["rect"], w) for w in shown_tiled(ws)]
+    stack = [(w["rect"], w) for w in shown_tiled(ws) if live(w)]
     for fc in ws.get("floating_nodes", []):
-        stack.append((fc["rect"], fc))
+        if live(fc):
+            stack.append((fc["rect"], fc))
     vis = 0
     for i, (r, _) in enumerate(stack):
         if clickable(r, [s[0] for s in stack[i + 1:]], area):
@@ -140,12 +187,14 @@ def state():
     if tree is None or wss is None:
         return {}
     shown = {w["name"]: w["output"] for w in wss if w.get("visible")}
+    layers = active_layers()
     out = {}
     for o in tree.get("nodes", []):
         for content in o.get("nodes", []):
             for ws in content.get("nodes", []):
                 if ws.get("type") == "workspace" and shown.get(ws["name"]) == o["name"]:
-                    out[o["name"]] = count(ws)
+                    out[o["name"]] = count(
+                        ws, None if layers is None else layers.get(o["name"], 1))
     return out
 
 
@@ -156,7 +205,7 @@ def main():
         if sub is None or sub.poll() is not None:
             sub = subprocess.Popen(
                 ["i3-msg", "-t", "subscribe", "-m",
-                 '["window","workspace","output"]'],
+                 '["window","workspace","output","tick"]'],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         ready, _, _ = select.select([sub.stdout], [], [], POLL_S)
         if ready:

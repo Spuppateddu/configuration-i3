@@ -64,8 +64,9 @@ MAX_COVER_PCT=${I3RC_MAX_COVER_PCT:-25}
 SNAP_PX=${I3RC_SNAP_PX:-48}
 
 # Classes the daemon never resizes: their window *is* the screen, so a
-# standard-size frame breaks them outright.
-SKIP_CLASS_RE=${I3RC_FLOAT_SKIP:-'^(flameshot|i3lock)$'}
+# standard-size frame breaks them outright. i3rc-layer-void is layers.py's
+# invisible 1x1 focus holder: it must stay 1x1 in its corner.
+SKIP_CLASS_RE=${I3RC_FLOAT_SKIP:-'^(flameshot|i3lock|i3rc-layer-void)$'}
 
 # jq's tree walk. floating_nodes too, or every floating window is invisible here.
 JQ_DESC='def desc: recurse(.nodes[]?, .floating_nodes[]?);'

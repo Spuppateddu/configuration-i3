@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+# The layer desktop: a third desktop mode, next to floating and tiling
+# (desktop_mode.sh layers, $mod+y). Each monitor keeps ONE workspace, and every
+# window on it belongs to a layer, 1 to 9. Each monitor has one active layer.
+#
+# All layers are always visible. The active one is on top and works as usual;
+# the windows of every other layer stay where they are, drawn as usual, but the
+# mouse clicks go through them (layers_x11.py). So a terminal on layer 2 can sit
+# beside the Firefox of layer 1, with Firefox still readable.
+#
+# State lives in i3 itself, so it survives `i3-msg restart`:
+#   mark layer<N>_<con_id>   the window's layer
+#   mark layerfs_<con_id>    we took this window out of fullscreen because its
+#                            layer is not active; it goes back when it is
+# plus the active layer of each monitor in <runtime_dir>/i3rc-layers.json.
+#
+# The bar: after every change the layers that hold a window (and the active one)
+# go to <runtime_dir>/i3rc-layers-bar.json, then a "layers-bar" tick tells
+# eww/scripts/workspaces.sh to show them in place of the workspaces.
+#
+# Keys reach us as i3 tick events: numkey.sh runs
+#   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output"
+#
+#   layers.py watch    the daemon (exec_always); exits at once if the mode is off
+#   layers.py enter    each monitor on layer 1; its other workspaces -> layers 2..9
+#   layers.py exit     every window back to normal, daemon stopped
+#   layers.py status   the layers as JSON
+import json
+import os
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layers_x11 import X11  # noqa: E402
+
+LAYER_FILE = os.environ.get("I3RC_LAYER_FILE",
+                            os.path.expanduser("~/.i3rc/85-layer-mode.local"))
+DEBUG = os.environ.get("I3RC_LAYERS_DEBUG") == "1"
+LAYERS = range(1, 10)
+VOID_CLASS = "i3rc-layer-void"   # layers_x11.create_void's window: never a layer window
+OUR_MARK = re.compile(r"^layer(fs|[1-9])_\d+$")
+# How long the focus events our own restack causes are ignored, at most.
+RESTACK_QUIET_S = 0.3
+
+MAGIC = b"i3-ipc"
+RUN_COMMAND, GET_WORKSPACES, SUBSCRIBE, GET_TREE, SEND_TICK = 0, 1, 2, 4, 10
+EVENT_BIT = 1 << 31
+EV_WINDOW, EV_TICK = 3, 7
+
+
+# ── i3 IPC (same as window_mode.py) ─────────────────────────────────────────
+class Ipc:
+    """One connection. Two are used: requests on one, the event stream on the other."""
+
+    def __init__(self):
+        path = os.environ.get("I3SOCK") or subprocess.check_output(
+            ["i3", "--get-socketpath"], text=True).strip()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+
+    def send(self, kind, payload=""):
+        data = payload.encode()
+        self.sock.sendall(MAGIC + struct.pack("=II", len(data), kind) + data)
+
+    def _exact(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise EOFError
+            buf += chunk
+        return buf
+
+    def recv(self):
+        head = self._exact(len(MAGIC) + 8)
+        length, kind = struct.unpack("=II", head[len(MAGIC):])
+        return kind, json.loads(self._exact(length) or b"null")
+
+    def request(self, kind, payload=""):
+        self.send(kind, payload)
+        return self.recv()[1]
+
+    def command(self, cmd):
+        if DEBUG:
+            print(f"cmd: {cmd}", file=sys.stderr)
+        return self.request(RUN_COMMAND, cmd)
+
+    def tree(self):
+        return self.request(GET_TREE)
+
+
+# ── Daemon plumbing (same rules as window_mode.py) ──────────────────────────
+def runtime_dir():
+    # Same rule as runtime_lib.sh: never /tmp, $HOME fallback survives reboots.
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    if not d or not os.path.isdir(d):
+        d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "i3rc")
+        os.makedirs(d, exist_ok=True)
+    return d
+
+
+PIDFILE = os.path.join(runtime_dir(), "i3rc-layers.pid")
+STATE_FILE = os.path.join(runtime_dir(), "i3rc-layers.json")
+BAR_FILE = os.path.join(runtime_dir(), "i3rc-layers-bar.json")
+BAR_TICK = "layers-bar"
+
+
+def daemon_pid():
+    """The pid in the pidfile, only if that process really is this script."""
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read().strip() or 0)
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return pid if b"layers.py" in f.read() else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def take_pidfile(path):
+    """exec_always re-runs us on every i3 restart: stop the copy before us, but
+    only a process really running this script — never a stranger with our pid."""
+    old = daemon_pid()
+    if old and old != os.getpid():
+        os.kill(old, signal.SIGTERM)
+    with open(path, "w") as f:
+        f.write(f"{os.getpid()}\n")
+
+
+def release_pidfile(path):
+    try:
+        with open(path) as f:
+            if int(f.read().strip() or 0) == os.getpid():
+                os.unlink(path)
+    except (OSError, ValueError):
+        pass
+
+
+def owns_pidfile():
+    try:
+        with open(PIDFILE) as f:
+            return int(f.read().strip() or 0) == os.getpid()
+    except (OSError, ValueError):
+        return False
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            state = json.load(f)
+        return {"active": dict(state.get("active", {}))}
+    except (OSError, ValueError):
+        return {"active": {}}
+
+
+def save_state(state):
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE_FILE)
+
+
+def clamp(n):
+    return min(max(n, 1), 9)
+
+
+def notify(text):
+    try:
+        subprocess.Popen(["notify-send", "-a", "desktop", "-r", "90915", "-t", "1000", text],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+# ── The tree, read as layers ────────────────────────────────────────────────
+def layer_of(con):
+    prefix_end = f"_{con['id']}"
+    for m in con.get("marks", ()):
+        if m.startswith("layer") and m.endswith(prefix_end) and m[5:-len(prefix_end)].isdigit():
+            n = int(m[5:-len(prefix_end)])
+            if n in LAYERS:
+                return n
+    return None
+
+
+def is_void(con):
+    return (con.get("window_properties") or {}).get("class") == VOID_CLASS
+
+
+def windows_of(node):
+    """Window cons under node, floating ones in i3's stacking order (bottom first).
+    The void windows are left out."""
+    out = []
+
+    def walk(n):
+        if n.get("window") is not None:
+            if not is_void(n):
+                out.append(n)
+            return
+        for key in ("nodes", "floating_nodes"):
+            for child in n.get(key, ()):
+                walk(child)
+    walk(node)
+    return out
+
+
+def snapshot(ipc):
+    """{output: {"workspace": ws con, "others": [ws cons], "windows": [info]}}
+
+    Only the visible workspace's windows are listed; "others" are the rest of the
+    workspaces on that monitor, which `enter` folds into the visible one."""
+    visible = {w["output"]: w["name"] for w in ipc.request(GET_WORKSPACES) if w["visible"]}
+    out = {}
+    for output in ipc.tree().get("nodes", ()):
+        name = output.get("name", "")
+        if name.startswith("__i3") or name not in visible:
+            continue
+        workspaces = [ws for content in output.get("nodes", ()) if content.get("type") == "con"
+                      for ws in content.get("nodes", ()) if ws.get("type") == "workspace"]
+        shown = next((ws for ws in workspaces if ws["name"] == visible[name]), None)
+        if shown is None:
+            continue
+        wins = []
+        for con in windows_of(shown):
+            wins.append({
+                "con_id": con["id"],
+                "window": con["window"],
+                "name": con.get("name") or "",
+                "layer": layer_of(con),
+                "fullscreen": con.get("fullscreen_mode") == 1,
+                "floating": con.get("floating") in ("user_on", "auto_on"),
+                "focused": con.get("focused", False),
+                "layerfs": f"layerfs_{con['id']}" in con.get("marks", ()),
+            })
+        out[name] = {"workspace": shown,
+                     "others": [ws for ws in workspaces if ws is not shown],
+                     "windows": wins}
+    return out
+
+
+def set_layer(cmd, con_id, n):
+    """One i3 command: every other layer mark off, layer<n> on."""
+    parts = [f"[con_id={con_id}] unmark layer{k}_{con_id}" for k in LAYERS if k != n]
+    parts.append(f"[con_id={con_id}] mark --add layer{n}_{con_id}")
+    cmd.command("; ".join(parts))
+
+
+def focused_output(ipc):
+    for w in ipc.request(GET_WORKSPACES):
+        if w["focused"]:
+            return w["output"]
+    return None
+
+
+# ── The daemon ──────────────────────────────────────────────────────────────
+class Layers:
+    def __init__(self, cmd, x11):
+        self.cmd, self.x11 = cmd, x11
+        self.state = load_state()
+        self.focus_history = []          # con ids, most recent last
+        self.restacking = False
+        self.restack_last = None
+        self.restack_until = 0.0
+        self.known = {}                  # con_id -> X window id, for cleanup
+        self.output_of = {}              # con_id -> output, to see a monitor change
+        self.last_bar = None             # what the bar shows now
+        self.voids = {}                  # output -> X id of its void window
+
+    def active(self, output):
+        return int(self.state["active"].get(output, 1))
+
+    def apply(self, output, snap=None):
+        """Active layer on top and live, every other layer translucent and
+        click-through, in one i3 command so i3 draws once."""
+        t0 = time.monotonic()
+        snap = snap or snapshot(self.cmd)
+        mon = snap.get(output)
+        if mon is None:
+            return
+        n = self.active(output)
+        cmds = []
+        wins = mon["windows"]
+        for w in wins:
+            self.known[w["con_id"]] = w["window"]
+            self.output_of[w["con_id"]] = output
+            if w["layer"] is None:
+                # Opened while the daemon was down: it joins the active layer.
+                w["layer"] = n
+                set_layer(self.cmd, w["con_id"], n)
+            live = w["layer"] == n
+            self.x11.set_click_through(w["window"], not live)
+            self.x11.set_inactive(w["window"], not live)
+            if not live and w["fullscreen"]:
+                cmds.append(f"[con_id={w['con_id']}] fullscreen disable")
+                cmds.append(f"[con_id={w['con_id']}] mark --add layerfs_{w['con_id']}")
+                w["fullscreen"] = False
+            elif live and w["layerfs"]:
+                cmds.append(f"[con_id={w['con_id']}] fullscreen enable")
+                cmds.append(f"[con_id={w['con_id']}] unmark layerfs_{w['con_id']}")
+                w["fullscreen"] = True
+        self.x11.flush()
+
+        # A fullscreen window of the active layer already covers the monitor, and
+        # focusing other windows under it would only fight i3's fullscreen.
+        if not any(w["layer"] == n and w["fullscreen"] for w in wins):
+            # Behind the active layer the others go round in a ring, forward:
+            # from 2 you see 3 right behind it, then 4, ..., then 1 last; from
+            # the last layer in use, 1 comes right behind. So bottom to top is
+            # the farthest one forward first. sorted() is stable, so windows of
+            # one layer keep their own stacking order.
+            hist = {c: i for i, c in enumerate(self.focus_history)}
+            others = sorted((w for w in wins if w["layer"] != n),
+                            key=lambda w: -((w["layer"] - n) % len(LAYERS)))
+            live = sorted((w for w in wins if w["layer"] == n),
+                          key=lambda w: hist.get(w["con_id"], -1))
+            order = others + live
+            cmds += [f"[con_id={w['con_id']}] focus" for w in order]
+            if live:
+                self.restack_last = live[-1]["con_id"]
+            else:
+                # Empty layer: the void window takes the keyboard, so no key goes
+                # to a window of another layer. Not the workspace itself: i3 then
+                # draws every window on it in the focused colour.
+                void = self.void_for(output, mon["workspace"])
+                if void:
+                    cmds.append(f"[id={void}] focus")
+                else:
+                    cmds.append(f"[con_id={mon['workspace']['id']}] focus")
+                self.restack_last = None
+            self.restacking = True
+            self.restack_until = time.monotonic() + RESTACK_QUIET_S
+        if cmds:
+            self.cmd.command("; ".join(cmds))
+        if DEBUG:
+            print(f"apply {output} layer {n}: {(time.monotonic() - t0) * 1000:.1f} ms",
+                  file=sys.stderr)
+
+    def publish(self, snap=None):
+        """The layers the bar shows: those with a window, plus the active one
+        (empty or not, like i3 shows the focused empty workspace)."""
+        snap = snap or snapshot(self.cmd)
+        bar = {}
+        for output, mon in snap.items():
+            n = self.active(output)
+            used = {w["layer"] or n for w in mon["windows"]} | {n}
+            bar[output] = {"active": n, "layers": sorted(used)}
+        if bar == self.last_bar:
+            return
+        self.last_bar = bar
+        tmp = BAR_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(bar, f)
+        os.replace(tmp, BAR_FILE)
+        self.cmd.request(SEND_TICK, BAR_TICK)
+
+    def void_for(self, output, workspace):
+        """This monitor's void window, made on first use and kept on the shown
+        workspace. Returns its X id, or None if i3 did not take it in time."""
+        xid = self.voids.get(output)
+        if xid is None:
+            xid = self.x11.create_void()
+            # i3 manages a new window a moment after it is mapped.
+            for _ in range(25):
+                if any(c.get("window") == xid for c in all_windows(self.cmd.tree())):
+                    break
+                time.sleep(0.02)
+            else:
+                return None
+            # i3 grows a floating window to floating_minimum_size, in a frame of
+            # its own: that frame must not take clicks either.
+            self.x11.set_click_through(xid, True)
+            self.x11.flush()
+            self.voids[output] = xid
+        self.cmd.command(f'[id={xid}] move container to workspace "{workspace["name"]}"')
+        return xid
+
+    def apply_all(self):
+        snap = snapshot(self.cmd)
+        for output in snap:
+            self.apply(output, snap)
+
+    # ── keys (tick events) ──
+    def tick(self, payload):
+        words = (payload or "").split()
+        if len(words) < 2 or words[0] != "layers":
+            return
+        verb, arg = words[1], (words[2] if len(words) > 2 else "")
+        output = focused_output(self.cmd)
+        if output is None:
+            return
+        if verb in ("view", "send"):
+            if not arg.isdigit() or int(arg) not in LAYERS:
+                return
+            n = int(arg)
+            if verb == "view":
+                self.view(output, n)
+            else:
+                # The window goes to layer n and we follow it there, like
+                # moving a window to a workspace and switching to it.
+                con = self.focused_window(output)
+                if con is not None:
+                    set_layer(self.cmd, con, n)
+                    if con in self.focus_history:
+                        self.focus_history.remove(con)
+                    self.focus_history.append(con)
+                    self.view(output, n)
+        elif verb in ("next", "prev"):
+            self.view(output, clamp(self.active(output) + (1 if verb == "next" else -1)))
+        elif verb == "send-output":
+            self.send_output(output)
+
+    def view(self, output, n):
+        self.state["active"][output] = n
+        save_state(self.state)
+        self.apply(output)
+        self.publish()
+        notify(f"Layer {n}")
+
+    def focused_window(self, output):
+        snap = snapshot(self.cmd)
+        for w in snap.get(output, {}).get("windows", ()):
+            if w["focused"]:
+                return w["con_id"]
+        return None
+
+    def send_output(self, output):
+        con = self.focused_window(output)
+        if con is None:
+            return
+        self.cmd.command(f"[con_id={con}] move container to output next")
+        snap = snapshot(self.cmd)
+        target = next((o for o, m in snap.items()
+                       if any(w["con_id"] == con for w in m["windows"])), None)
+        if target is None:
+            return
+        set_layer(self.cmd, con, self.active(target))
+        self.output_of[con] = target
+        self.cmd.command(f"[con_id={con}] focus")
+        self.apply_all()
+        self.publish()
+
+    # ── window events ──
+    def window(self, ev):
+        change, con = ev.get("change"), ev.get("container") or {}
+        cid = con.get("id")
+        if cid is None or is_void(con):
+            return
+        if self.restacking and time.monotonic() > self.restack_until:
+            self.restacking = False
+
+        if change == "new":
+            snap = snapshot(self.cmd)
+            out = next((o for o, m in snap.items()
+                        if any(w["con_id"] == cid for w in m["windows"])), None)
+            if out is None:
+                return  # scratchpad, or a workspace that is not shown
+            set_layer(self.cmd, cid, self.active(out))
+            self.known[cid] = con.get("window")
+            self.output_of[cid] = out
+            self.focus_history.append(cid)
+            if con.get("floating") not in ("user_on", "auto_on"):
+                self.cmd.command(f"[con_id={cid}] floating enable")
+            self.publish()
+        elif change == "focus":
+            if self.restacking:
+                if cid == self.restack_last:
+                    self.restacking = False
+                return
+            snap = snapshot(self.cmd)
+            out = next((o for o, m in snap.items()
+                        if any(w["con_id"] == cid for w in m["windows"])), None)
+            if out is None:
+                return
+            layer = next(w["layer"] for w in snap[out]["windows"] if w["con_id"] == cid)
+            n = self.active(out)
+            if layer is None or layer == n:
+                if cid in self.focus_history:
+                    self.focus_history.remove(cid)
+                self.focus_history.append(cid)
+                return
+            # Keyboard (focus_dir.sh) or an app put the focus on another layer:
+            # send it back to the active one.
+            live = {w["con_id"] for w in snap[out]["windows"] if w["layer"] == n}
+            back = next((c for c in reversed(self.focus_history) if c in live), None)
+            if back is None and live:
+                back = next(iter(live))
+            target = back if back is not None else snap[out]["workspace"]["id"]
+            self.restacking, self.restack_last = True, back
+            self.restack_until = time.monotonic() + RESTACK_QUIET_S
+            self.cmd.command(f"[con_id={target}] focus")
+        elif change == "move":
+            snap = snapshot(self.cmd)
+            out = next((o for o, m in snap.items()
+                        if any(w["con_id"] == cid for w in m["windows"])), None)
+            if out is None:
+                return  # moved to a workspace that is not shown: out of the layers
+            if self.output_of.get(cid) != out:
+                set_layer(self.cmd, cid, self.active(out))
+                self.output_of[cid] = out
+                self.apply_all()
+                self.publish()
+        elif change == "close":
+            if cid in self.focus_history:
+                self.focus_history.remove(cid)
+            self.known.pop(cid, None)
+            self.output_of.pop(cid, None)
+            self.publish()
+        elif change == "floating":
+            if layer_of(con) is not None and con.get("floating") in ("user_off", "auto_off"):
+                self.cmd.command(f"[con_id={cid}] floating enable")
+        elif change == "fullscreen_mode":
+            out = self.output_of.get(cid)
+            if out is not None:
+                self.apply(out)
+
+    def cleanup(self):
+        """Every window we touched clickable and opaque again. Not when a newer
+        daemon already took the pidfile: it may have just set them up."""
+        if not owns_pidfile():
+            return
+        for win in self.known.values():
+            if win:
+                self.x11.set_click_through(win, False)
+                self.x11.set_inactive(win, False)
+        self.x11.sync()
+
+
+def all_windows(node):
+    if node.get("window") is not None:
+        yield node
+    for key in ("nodes", "floating_nodes"):
+        for child in node.get(key, ()):
+            yield from all_windows(child)
+
+
+def cmd_watch():
+    if not os.path.exists(LAYER_FILE):
+        return 0
+    take_pidfile(PIDFILE)
+    cmd, events = Ipc(), Ipc()
+    x11 = X11()
+    layers = Layers(cmd, x11)
+
+    def stop(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    events.request(SUBSCRIBE, json.dumps(["window", "tick"]))
+    try:
+        layers.apply_all()
+        layers.publish()
+        while True:
+            kind, ev = events.recv()
+            if not kind & EVENT_BIT:
+                continue
+            kind &= ~EVENT_BIT
+            if kind == EV_TICK:
+                if not ev.get("first"):
+                    layers.tick(ev.get("payload"))
+            elif kind == EV_WINDOW:
+                layers.window(ev)
+    except (EOFError, SystemExit, KeyboardInterrupt):
+        pass
+    except Exception as e:  # never leave windows click-through behind a crash
+        print(f"layers.py: {e!r}", file=sys.stderr)
+    finally:
+        layers.cleanup()
+        release_pidfile(PIDFILE)
+    return 0
+
+
+def cmd_enter():
+    ipc = Ipc()
+    snap = snapshot(ipc)
+    state = {"active": {}}
+    for output, mon in snap.items():
+        # Every monitor starts on layer 1, with the windows you see now. The
+        # other workspaces of that monitor that hold a window follow as layers
+        # 2, 3, ... in workspace order (the ninth and later all land on 9).
+        shown = mon["workspace"]
+        state["active"][output] = 1
+        cmds = []
+        for win in mon["windows"]:
+            set_layer(ipc, win["con_id"], 1)
+            if not win["floating"]:
+                cmds.append(f"[con_id={win['con_id']}] floating enable")
+        others = [ws for ws in mon["others"]
+                  if not ws["name"].startswith("__i3") and windows_of(ws)]
+        others.sort(key=lambda ws: (ws.get("num", -1) < 0, ws.get("num", -1), ws["name"]))
+        for i, ws in enumerate(others):
+            n = clamp(i + 2)
+            for con in windows_of(ws):
+                set_layer(ipc, con["id"], n)
+                cmds.append(f'[con_id={con["id"]}] move container to workspace "{shown["name"]}"')
+                if con.get("floating") not in ("user_on", "auto_on"):
+                    cmds.append(f"[con_id={con['id']}] floating enable")
+        if cmds:
+            ipc.command("; ".join(cmds))
+    save_state(state)
+    return 0
+
+
+def cmd_exit():
+    pid = daemon_pid()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(20):
+            if not os.path.exists(f"/proc/{pid}"):
+                break
+            time.sleep(0.05)
+    ipc = Ipc()
+    x11 = X11()
+    cmds = []
+
+    def walk(n):
+        if n.get("window") is not None:
+            yield n
+        for key in ("nodes", "floating_nodes"):
+            for child in n.get(key, ()):
+                yield from walk(child)
+    for con in walk(ipc.tree()):
+        marks = [m for m in con.get("marks", ()) if OUR_MARK.match(m)]
+        if not marks:
+            continue
+        x11.set_click_through(con["window"], False)
+        x11.set_inactive(con["window"], False)
+        for m in marks:
+            cmds.append(f"[con_id={con['id']}] unmark {m}")
+        if f"layerfs_{con['id']}" in marks:
+            cmds.append(f"[con_id={con['id']}] fullscreen enable")
+    x11.sync()
+    if cmds:
+        ipc.command("; ".join(cmds))
+    for f in (STATE_FILE, BAR_FILE):
+        try:
+            os.unlink(f)
+        except OSError:
+            pass
+    # The bar goes back to the workspaces: workspaces.sh re-reads on any tick.
+    ipc.request(SEND_TICK, BAR_TICK)
+    return 0
+
+
+def cmd_status():
+    ipc = Ipc()
+    state = load_state()
+    out = {}
+    for output, mon in snapshot(ipc).items():
+        out[output] = {
+            "active": int(state["active"].get(output, 1)),
+            "windows": [{"con_id": w["con_id"], "layer": w["layer"], "name": w["name"]}
+                        for w in mon["windows"]],
+        }
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def main(argv):
+    cmds = {"watch": cmd_watch, "enter": cmd_enter, "exit": cmd_exit, "status": cmd_status}
+    if len(argv) != 1 or argv[0] not in cmds:
+        print("usage: layers.py watch | enter | exit | status", file=sys.stderr)
+        return 2
+    return cmds[argv[0]]()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
