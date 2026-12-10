@@ -168,14 +168,6 @@ def clamp(n):
     return min(max(n, 1), 9)
 
 
-def notify(text):
-    try:
-        subprocess.Popen(["notify-send", "-a", "desktop", "-r", "90915", "-t", "1000", text],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
-
-
 # ── The tree, read as layers ────────────────────────────────────────────────
 def layer_of(con):
     prefix_end = f"_{con['id']}"
@@ -418,7 +410,6 @@ class Layers:
         save_state(self.state)
         self.apply(output)
         self.publish()
-        notify(f"Layer {n}")
 
     def focused_window(self, output):
         snap = snapshot(self.cmd)
@@ -439,8 +430,19 @@ class Layers:
             return
         set_layer(self.cmd, con, self.active(target))
         self.output_of[con] = target
+        # The focus follows the window: it goes last in the focus history, and
+        # its monitor is applied last, so the final focus command is for it.
+        if con in self.focus_history:
+            self.focus_history.remove(con)
+        self.focus_history.append(con)
+        snap = snapshot(self.cmd)
+        for o in sorted(snap, key=lambda o: o == target):
+            self.apply(o, snap)
         self.cmd.command(f"[con_id={con}] focus")
-        self.apply_all()
+        # Then the pointer: left on the old monitor, focus_follows_mouse would
+        # pull the focus back to whatever window is under it.
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "warp_pointer.sh")], check=False)
         self.publish()
 
     # ── window events ──
