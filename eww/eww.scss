@@ -204,7 +204,7 @@ progressbar.pbar.horizontal progress { min-width: 1px; }
 }
 .volbar highlight {
   border-radius: 3px;
-  background-color: $green; // focus.local.scss sets BLE_I3_BORDER_COLOR here
+  background-color: $green; // focus.local.scss sets BLE_PRIMARY_COLOR here
 }
 .volbar slider {
   min-width: 10px;
@@ -300,6 +300,6 @@ progressbar.pbar.horizontal progress { min-width: 1px; }
 // The bar's colour, from best-linux-environment's BLE_BAR_COLOR (b-wallpaper
 // writes it, so it can follow the wallpaper). Git-ignored, seeded empty too.
 @import "color.local.scss";
-// The current workspace in i3's focused window colour, from BLE_I3_BORDER_COLOR.
+// The current workspace in i3's focused window colour, from BLE_PRIMARY_COLOR.
 // Git-ignored, seeded empty too.
 @import "focus.local.scss";

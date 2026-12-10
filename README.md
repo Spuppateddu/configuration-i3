@@ -348,7 +348,7 @@ container counts, and a fullscreen window hides the rest. i3 sends no event
 when a floating window is moved or resized, so the script re-reads the tree
 every second as well as on each window event, through i3's socket (no process
 per read, under 1 ms). The chip behind the counter and your text takes
-`BLE_I3_UNFOCUSED_COLOR`, and all the text on it `BLE_I3_BORDER_COLOR`, through
+`BLE_SECONDARY_COLOR`, and all the text on it `BLE_PRIMARY_COLOR`, through
 `focus.local.scss`.
 
 Plugging a monitor in or out, or making another one primary, re-opens the bars by
