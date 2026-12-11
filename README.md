@@ -278,7 +278,11 @@ the bottom, in ring order (from layer 2: 3, then 4, ..., then 1).
 | `$mod+h/j/k/l`, `$mod+←↓↑→` | focus by position, among the active layer only | among every window |
 
 A **pinned** window is in every layer: it stays clickable and takes the keyboard
-whatever layer is active, stacked with that layer's windows. The pin is i3's
+whatever layer is active, and it stays **on top** of every other window (i3 has
+no "always on top": the daemon raises it again after each i3 restack, so a click
+on a window below may flicker for a moment). `$mod+h/j/k/l` reach it from any
+layer; switching layer gives the keyboard to that layer's last window, not to
+the pinned one. The pin is i3's
 `sticky` flag, so the Firefox Picture-in-Picture player (sticky by `for_window`)
 is pinned from the start, and a window stays pinned (sticky) when you leave the
 layer desktop. `$mod+Shift+n` on a pinned window unpins it into layer n.
@@ -294,6 +298,12 @@ fullscreen again. A pinned window is live on every layer, so a pinned
 fullscreen window stays fullscreen whatever layer you show. To get the other layers back, leave
 fullscreen (`$mod+f`), or unpin it (`$mod+Shift+a`): it then drops out of
 fullscreen when you leave its layer, like any other window.
+A pinned window does **not** go over a fullscreen window of the active layer:
+the game or video keeps the whole monitor, and the pinned window is back on top
+when fullscreen ends. A borderless window that only fills the screen is not
+fullscreen for i3, so the pinned window stays over it (then picom cannot
+unredirect that game). Many "borderless" modes (SDL's "fullscreen desktop") do
+ask i3 for fullscreen: `fullscreen_mode` 1 in `i3-msg -t get_tree`.
 
 How it works:
 
