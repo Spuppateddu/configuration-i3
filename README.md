@@ -261,9 +261,10 @@ The windows of the other layers stay where you left them, drawn as usual, but
 **clicks go through them** to whatever is below, and the keyboard never lands on
 them. Their border too, so you cannot resize them with the mouse (i3 makes the
 border clickable again after every change, and the daemon takes it back). So a terminal on layer 2 can sit next to the Firefox of layer 1, with
-Firefox still readable. Behind the active layer the others go round in a ring:
-from layer 2 you see 3 right behind it, then 4, ..., then 1; from the last layer
-in use, 1 comes right behind.
+Firefox still readable. Behind the active layer the others follow the **history**
+of that monitor, like alt-tab: the layer you viewed just before is right behind
+it, the one before that further back, and so on. Layers you never viewed go to
+the bottom, in ring order (from layer 2: 3, then 4, ..., then 1).
 
 | Key | In the layer desktop | Elsewhere (unchanged) |
 |---|---|---|
@@ -290,7 +291,7 @@ How it works:
   exits at once when the mode is off). It sleeps until i3 sends it an event, so
   at rest it costs no CPU (about 17 MB of memory, ~5 ms to switch a layer). The
   layer of a window is an i3 mark, `layer<N>_<con_id>`, so it survives
-  `$mod+Shift+r`; the active layer of each monitor is in `$XDG_RUNTIME_DIR/i3rc-layers.json`.
+  `$mod+Shift+r`; the active layer of each monitor and its layer history are in `$XDG_RUNTIME_DIR/i3rc-layers.json`.
 - [`scripts/layers_x11.py`](./scripts/layers_x11.py) — the X11 side, in plain
   ctypes (libX11 + libXext, nothing to install): the empty input shape that lets
   clicks through, the `_I3_LAYER_INACTIVE` property, and the invisible focus

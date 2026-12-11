@@ -12,7 +12,8 @@
 #   mark layer<N>_<con_id>   the window's layer
 #   mark layerfs_<con_id>    we took this window out of fullscreen because its
 #                            layer is not active; it goes back when it is
-# plus the active layer of each monitor in <runtime_dir>/i3rc-layers.json.
+# plus, in <runtime_dir>/i3rc-layers.json, the active layer of each monitor and
+# its layer history (the layers viewed there, least recent first).
 #
 # The bar: after every change the layers that hold a window (and the active one)
 # go to <runtime_dir>/i3rc-layers-bar.json, then a "layers-bar" tick tells
@@ -153,9 +154,11 @@ def load_state():
     try:
         with open(STATE_FILE) as f:
             state = json.load(f)
-        return {"active": dict(state.get("active", {}))}
-    except (OSError, ValueError):
-        return {"active": {}}
+        return {"active": dict(state.get("active", {})),
+                "history": {o: [int(n) for n in h if int(n) in LAYERS]
+                            for o, h in dict(state.get("history", {})).items()}}
+    except (OSError, ValueError, TypeError):
+        return {"active": {}, "history": {}}
 
 
 def save_state(state):
@@ -300,14 +303,22 @@ class Layers:
         # A fullscreen window of the active layer already covers the monitor, and
         # focusing other windows under it would only fight i3's fullscreen.
         if not any(w["layer"] == n and w["fullscreen"] for w in wins):
-            # Behind the active layer the others go round in a ring, forward:
-            # from 2 you see 3 right behind it, then 4, ..., then 1 last; from
-            # the last layer in use, 1 comes right behind. So bottom to top is
-            # the farthest one forward first. sorted() is stable, so windows of
-            # one layer keep their own stacking order.
+            # Behind the active layer the others follow the layer history of
+            # this monitor: the layer viewed just before sits right behind it,
+            # the one before that further back, like alt-tab. Layers never
+            # viewed go to the bottom, in ring order (from 2: 3, then 4, ...).
+            # sorted() is stable, so windows of one layer keep their own
+            # stacking order.
+            viewed = {k: i for i, k in enumerate(self.state["history"].get(output, []))}
+
+            def depth(w):
+                # Bottom to top: never-viewed first (farthest in the ring
+                # first), then viewed ones from least to most recent.
+                if w["layer"] in viewed:
+                    return (1, viewed[w["layer"]])
+                return (0, -((w["layer"] - n) % len(LAYERS)))
             hist = {c: i for i, c in enumerate(self.focus_history)}
-            others = sorted((w for w in wins if w["layer"] != n),
-                            key=lambda w: -((w["layer"] - n) % len(LAYERS)))
+            others = sorted((w for w in wins if w["layer"] != n), key=depth)
             live = sorted((w for w in wins if w["layer"] == n),
                           key=lambda w: hist.get(w["con_id"], -1))
             order = others + live
@@ -408,6 +419,14 @@ class Layers:
             self.send_output(output)
 
     def view(self, output, n):
+        # The layer we leave and the one we show both go to the end of the
+        # history (the one we leave first), so the leaving one ends up right
+        # behind the new one.
+        hist = self.state["history"].setdefault(output, [])
+        for k in (self.active(output), n):
+            if k in hist:
+                hist.remove(k)
+            hist.append(k)
         self.state["active"][output] = n
         save_state(self.state)
         self.apply(output)
@@ -609,13 +628,14 @@ def cmd_watch():
 def cmd_enter():
     ipc = Ipc()
     snap = snapshot(ipc)
-    state = {"active": {}}
+    state = {"active": {}, "history": {}}
     for output, mon in snap.items():
         # Every monitor starts on layer 1, with the windows you see now. The
         # other workspaces of that monitor that hold a window follow as layers
         # 2, 3, ... in workspace order (the ninth and later all land on 9).
         shown = mon["workspace"]
         state["active"][output] = 1
+        state["history"][output] = [1]
         cmds = []
         for win in mon["windows"]:
             set_layer(ipc, win["con_id"], 1)
