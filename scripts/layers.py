@@ -9,9 +9,17 @@
 # beside the Firefox of layer 1, with Firefox still readable.
 #
 # A pinned window is in every layer: it stays live whatever layer is active
-# ($mod+Shift+a, "layers pin"). The pin is i3's own `sticky` flag, so it
-# survives a restart, and a sticky window (the Firefox PiP player) is pinned
-# from the start. Sending a pinned window to a layer unpins it.
+# ($mod+Shift+a, "layers pin"), and on top of every other window. The pin is
+# i3's own `sticky` flag, so it survives a restart, and a sticky window (the
+# Firefox PiP player) is pinned from the start. Sending a pinned window to a
+# layer unpins it. Its layer mark follows the active layer, so focus_dir.sh
+# sees it as a window of the active layer.
+#
+# On top: i3 has no "always on top", and raises a floating window when it gets
+# the focus. So after every window event (i3 sends the focus event after it has
+# restacked) the daemon raises the frames of the pinned windows again, with X.
+# Not over a fullscreen window of the active layer: a game or a video keeps the
+# whole monitor.
 #
 # State lives in i3 itself, so it survives `i3-msg restart`:
 #   mark layer<N>_<con_id>   the window's layer
@@ -271,6 +279,7 @@ class Layers:
         self.output_of = {}              # con_id -> output, to see a monitor change
         self.last_bar = None             # what the bar shows now
         self.voids = {}                  # output -> X id of its void window
+        self.pinned = {}                 # output -> X ids of its pinned windows to raise
 
     def active(self, output):
         return int(self.state["active"].get(output, 1))
@@ -289,6 +298,11 @@ class Layers:
         for w in wins:
             self.known[w["con_id"]] = w["window"]
             self.output_of[w["con_id"]] = output
+            if w["pinned"] and w["layer"] != n:
+                # A pinned window is in every layer: its mark follows the
+                # active one, so focus_dir.sh finds it among the live windows.
+                w["layer"] = n
+                set_layer(self.cmd, w["con_id"], n)
             if w["layer"] is None:
                 # Opened while the daemon was down: it joins the active layer.
                 w["layer"] = n
@@ -310,7 +324,9 @@ class Layers:
         # focusing other windows under it would only fight i3's fullscreen.
         def is_live(w):
             return w["layer"] == n or w["pinned"]
-        if not any(is_live(w) and w["fullscreen"] for w in wins):
+        covered = any(is_live(w) and w["fullscreen"] for w in wins)
+        self.pinned[output] = [] if covered else [w["window"] for w in wins if w["pinned"]]
+        if not covered:
             # Behind the active layer the others follow the layer history of
             # this monitor: the layer viewed just before sits right behind it,
             # the one before that further back, like alt-tab. Layers never
@@ -327,8 +343,11 @@ class Layers:
                 return (0, -((w["layer"] - n) % len(LAYERS)))
             hist = {c: i for i, c in enumerate(self.focus_history)}
             others = sorted((w for w in wins if not is_live(w)), key=depth)
+            # Pinned windows first: the last focus goes to the window of the
+            # layer used last, not to the pinned one. raise_pinned() then
+            # puts the pinned ones back on top.
             live = sorted((w for w in wins if is_live(w)),
-                          key=lambda w: hist.get(w["con_id"], -1))
+                          key=lambda w: (not w["pinned"], hist.get(w["con_id"], -1)))
             order = others + live
             cmds += [f"[con_id={w['con_id']}] focus" for w in order]
             if live:
@@ -350,6 +369,14 @@ class Layers:
         if DEBUG:
             print(f"apply {output} layer {n}: {(time.monotonic() - t0) * 1000:.1f} ms",
                   file=sys.stderr)
+
+    def raise_pinned(self):
+        if not any(self.pinned.values()):
+            return
+        for wins in self.pinned.values():
+            for win in wins:
+                self.x11.raise_frame(win)
+        self.x11.flush()
 
     def publish(self, snap=None):
         """The layers the bar shows: those with a window, plus the active one
@@ -511,6 +538,8 @@ class Layers:
             self.known[cid] = con.get("window")
             self.output_of[cid] = out
             self.focus_history.append(cid)
+            if any(w["con_id"] == cid and w["pinned"] for w in snap[out]["windows"]):
+                self.apply(out, snap)   # born sticky (PiP): pinned, on top
             if con.get("floating") not in ("user_on", "auto_on"):
                 self.cmd.command(f"[con_id={cid}] floating enable")
             self.publish()
@@ -562,6 +591,10 @@ class Layers:
                 self.apply_all()
                 self.publish()
         elif change == "close":
+            win = self.known.get(cid)
+            for wins in self.pinned.values():
+                if win in wins:
+                    wins.remove(win)
             if cid in self.focus_history:
                 self.focus_history.remove(cid)
             self.known.pop(cid, None)
@@ -641,8 +674,10 @@ def cmd_watch():
             if kind == EV_TICK:
                 if not ev.get("first"):
                     layers.tick(ev.get("payload"))
+                    layers.raise_pinned()
             elif kind == EV_WINDOW:
                 layers.window(ev)
+                layers.raise_pinned()
     except (EOFError, SystemExit, KeyboardInterrupt):
         pass
     except Exception as e:  # never leave windows click-through behind a crash

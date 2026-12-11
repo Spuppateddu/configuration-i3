@@ -108,6 +108,7 @@ class X11:
         x.XCreateSimpleWindow.restype = Window
         x.XMapWindow.argtypes = [c_void_p, Window]
         x.XDestroyWindow.argtypes = [c_void_p, Window]
+        x.XRaiseWindow.argtypes = [c_void_p, Window]
         x.XSetErrorHandler.argtypes = [ERROR_HANDLER]
         x.XSetErrorHandler.restype = c_void_p
         xe.XShapeCombineRectangles.argtypes = [c_void_p, Window, c_int, c_int, c_int,
@@ -231,6 +232,13 @@ class X11:
         for w in self._both(win):
             self.xext.XShapeCombineRectangles(self.dpy, w, SHAPE_BOUNDING, 0, 0,
                                               None, 0, SHAPE_SET, UNSORTED)
+
+    def raise_frame(self, win):
+        """Put the window's frame on top of its siblings, behind i3's back: i3
+        has no "always on top", and puts its own order back at its next restack."""
+        frame = self.frame_of(win)
+        if frame:
+            self.x.XRaiseWindow(self.dpy, frame)
 
     def destroy(self, win):
         self.x.XDestroyWindow(self.dpy, win)

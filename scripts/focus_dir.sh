@@ -8,7 +8,9 @@
 # In the layer desktop ($mod+y, layers.py) only the windows of the focused
 # window's layer — the active one — are candidates: the others take no clicks,
 # so they must take no keyboard focus either. A window's layer is its mark
-# layer<N>_<con_id>; one with no mark yet counts as the active layer.
+# layer<N>_<con_id>; one with no mark yet counts as the active layer. A pinned
+# (sticky) window is in every layer: layers.py keeps its mark on the active
+# layer, and it is a candidate from any layer.
 
 set -u
 
@@ -71,7 +73,8 @@ def sign: if $dir == "left" or $dir == "up" then -1 else 1 end;
     | ($cur | mid) as $c
     | ($cur | layer) as $cl
     | [ $ws | win | select(.id != $cur.id)
-        | select(($layers | not) or (layer as $l | $l == $cl or $l == "" or $cl == ""))
+        | select(($layers | not) or .sticky
+                 or (layer as $l | $l == $cl or $l == "" or $cl == ""))
         | select(.window_properties.class != "i3rc-layer-void")
         | (mid) as $m
         | ((($m[$f] - $c[$f]) * sign)) as $fwd
