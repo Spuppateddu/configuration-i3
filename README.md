@@ -277,6 +277,7 @@ the bottom, in ring order (from layer 2: 3, then 4, ..., then 1).
 | `$mod+Shift+a` | pin the window to every layer, or unpin it into the active one | `sticky toggle`: on every workspace |
 | `$mod+x` | hide every window of the active layer (pinned ones stay), or show them again | `b-blank`: the workspace off |
 | `$mod+h/j/k/l`, `$mod+←↓↑→` | focus by position, among the active layer only | among every window |
+| `$mod+q` | close the window, only if it is on the active layer or pinned | close the window |
 
 A **pinned** window is in every layer: it stays clickable and takes the keyboard
 whatever layer is active, and it stays **on top** of every other window (i3 has
