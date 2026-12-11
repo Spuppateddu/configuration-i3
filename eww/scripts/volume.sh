@@ -4,10 +4,25 @@
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$REPO/scripts/emit_lib.sh" || exit 1   # resubscribe_loop
 
+# EasyEffects' own sink sits between every app and the sound card, so its
+# volume multiplies with the one the bar shows. Nothing should ever move it,
+# but something did (33%, about -29dB): the bar at the top and still quiet.
+# It is pinned at 100% here, on every sink event, so the bar is the only level.
+# Its own change sends one more event, which finds it at 100% and stops.
+pin_easyeffects() {
+    local line
+    line=$(pactl get-sink-volume easyeffects_sink 2>/dev/null) || return 0
+    [ -n "$line" ] || return 0
+    if printf '%s\n' "$line" | grep -o '[0-9]*%' | grep -qv '^100%$'; then
+        pactl set-sink-volume easyeffects_sink 100%
+    fi
+}
+
 # One `wpctl` line carries both fields: "Volume: 0.30 [MUTED]". wpctl, not
 # pactl — it reads back the same sink the setters below write. `10#`: "05".
 emit() {
     local line vol int frac lvl=0 mut=false
+    pin_easyeffects
     line=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)
     case "$line" in *"[MUTED]"*) mut=true ;; esac
     vol=${line#*Volume: }
@@ -22,12 +37,12 @@ emit() {
     printf '{"level":%s,"muted":%s}\n' "$lvl" "$mut"
 }
 
-# `-l 1.5` is the same cap XF86AudioRaiseVolume (`config`) and the slider
+# `-l 1.0` is the same cap XF86AudioRaiseVolume (`config`) and the slider
 # (`eww.yuck`) use — pactl has no
 # ceiling at all and would walk the sink arbitrarily far into software boost.
 if [ "$1" = "scroll" ]; then
     if [ "$2" = "up" ]; then
-        wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 3%+
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 3%+
     else
         wpctl set-volume @DEFAULT_AUDIO_SINK@ 3%-
     fi
