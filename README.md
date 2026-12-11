@@ -259,7 +259,8 @@ workspaces with windows become layers 2, 3, ... in order.
 **Every layer stays in sight.** The active layer is on top and works as usual.
 The windows of the other layers stay where you left them, drawn as usual, but
 **clicks go through them** to whatever is below, and the keyboard never lands on
-them. So a terminal on layer 2 can sit next to the Firefox of layer 1, with
+them. Their border too, so you cannot resize them with the mouse (i3 makes the
+border clickable again after every change, and the daemon takes it back). So a terminal on layer 2 can sit next to the Firefox of layer 1, with
 Firefox still readable. Behind the active layer the others go round in a ring:
 from layer 2 you see 3 right behind it, then 4, ..., then 1; from the last layer
 in use, 1 comes right behind.

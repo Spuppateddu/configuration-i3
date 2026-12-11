@@ -12,6 +12,13 @@
 # Both go on the frame as well as the client: the frame is what holds the border
 # and title bar, and picom may look at either window depending on the rule.
 #
+# i3 fights the frame's empty input shape: when a client gets an input shape
+# (ours, the moment we set it) and on every move or resize of a floating window,
+# i3 copies the client's shape onto the frame and adds the 3px border back. The
+# border is the mouse resize handle, so a window of another layer could still be
+# resized by it. So the daemon watches ShapeNotify on those frames
+# (shape_events) and empties the input shape again each time i3 refills it.
+#
 # It also makes the "void" window (create_void): no pixels and no input (empty
 # bounding and input shapes, on the frame too: set_invisible). Opacity 0 alone
 # is not enough: when picom unredirects for a fullscreen game nothing is
@@ -31,6 +38,7 @@ from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char_p, c_int,
 SHAPE_BOUNDING = 0
 SHAPE_INPUT = 2
 SHAPE_SET = 0
+SHAPE_NOTIFY_MASK = 1
 UNSORTED = 0
 XA_CARDINAL = 6
 PROP_MODE_REPLACE = 0
@@ -40,6 +48,22 @@ XA_STRING, XA_WM_NAME, XA_WM_CLASS = 31, 39, 67
 
 Window = c_ulong
 Atom = c_ulong
+
+
+class XRectangle(Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short),
+                ("width", ctypes.c_ushort), ("height", ctypes.c_ushort)]
+
+
+class XShapeEvent(Structure):
+    # Only the head of the struct: type, serial, send_event, display, window, kind.
+    _fields_ = [("type", c_int), ("serial", c_ulong), ("send_event", c_int),
+                ("display", c_void_p), ("window", Window), ("kind", c_int)]
+
+
+class XEvent(ctypes.Union):
+    # Xlib's XEvent is a union padded to 24 longs.
+    _fields_ = [("type", c_int), ("shape", XShapeEvent), ("pad", c_long * 24)]
 
 
 class XErrorEvent(Structure):
@@ -83,18 +107,31 @@ class X11:
                                           c_uint, c_ulong, c_ulong]
         x.XCreateSimpleWindow.restype = Window
         x.XMapWindow.argtypes = [c_void_p, Window]
+        x.XDestroyWindow.argtypes = [c_void_p, Window]
         x.XSetErrorHandler.argtypes = [ERROR_HANDLER]
         x.XSetErrorHandler.restype = c_void_p
         xe.XShapeCombineRectangles.argtypes = [c_void_p, Window, c_int, c_int, c_int,
                                                c_void_p, c_int, c_int, c_int]
         xe.XShapeCombineMask.argtypes = [c_void_p, Window, c_int, c_int, c_int,
                                          c_ulong, c_int]
+        xe.XShapeQueryExtension.argtypes = [c_void_p, POINTER(c_int), POINTER(c_int)]
+        xe.XShapeSelectInput.argtypes = [c_void_p, Window, c_ulong]
+        xe.XShapeGetRectangles.argtypes = [c_void_p, Window, c_int, POINTER(c_int),
+                                           POINTER(c_int)]
+        xe.XShapeGetRectangles.restype = POINTER(XRectangle)
+        x.XConnectionNumber.argtypes = [c_void_p]
+        x.XPending.argtypes = [c_void_p]
+        x.XNextEvent.argtypes = [c_void_p, POINTER(XEvent)]
 
         self.dpy = x.XOpenDisplay(None)
         if not self.dpy:
             raise RuntimeError("cannot open the X display")
         x.XSetErrorHandler(_ignore_errors)
         self.atom = x.XInternAtom(self.dpy, INACTIVE_ATOM, 0)
+        event_base, error_base = c_int(), c_int()
+        xe.XShapeQueryExtension(self.dpy, byref(event_base), byref(error_base))
+        self.shape_notify = event_base.value
+        self.sealed = set()    # frames whose input shape must stay empty
 
     def frame_of(self, win):
         """i3 reparents every client into its own frame window: that is the parent."""
@@ -111,13 +148,51 @@ class X11:
         return [w for w in (win, self.frame_of(win)) if w]
 
     def set_click_through(self, win, on):
-        for w in self._both(win):
+        frame = self.frame_of(win)
+        for w in (win, frame):
+            if not w:
+                continue
             if on:
                 self.xext.XShapeCombineRectangles(self.dpy, w, SHAPE_INPUT, 0, 0,
                                                   None, 0, SHAPE_SET, UNSORTED)
             else:
                 # A None mask puts the default input shape back: the whole window.
                 self.xext.XShapeCombineMask(self.dpy, w, SHAPE_INPUT, 0, 0, 0, SHAPE_SET)
+        if frame:
+            # Watch the frame, so shape_events can undo i3 putting the border back.
+            if on:
+                self.sealed.add(frame)
+            else:
+                self.sealed.discard(frame)
+            self.xext.XShapeSelectInput(self.dpy, frame, SHAPE_NOTIFY_MASK if on else 0)
+
+    def _input_empty(self, win):
+        n, order = c_int(), c_int()
+        rects = self.xext.XShapeGetRectangles(self.dpy, win, SHAPE_INPUT,
+                                              byref(n), byref(order))
+        if rects:
+            self.x.XFree(rects)
+        return n.value == 0
+
+    def fileno(self):
+        """The X connection's socket, for select() next to the i3 one."""
+        return self.x.XConnectionNumber(self.dpy)
+
+    def shape_events(self):
+        """Read every queued X event. A sealed frame whose input shape i3 has
+        filled again (the border, after a move, a resize or our own change on
+        the client) gets it emptied again. Our own change sends one more
+        ShapeNotify, which finds it empty: no loop."""
+        ev = XEvent()
+        while self.x.XPending(self.dpy):
+            self.x.XNextEvent(self.dpy, byref(ev))
+            if ev.type != self.shape_notify or ev.shape.kind != SHAPE_INPUT:
+                continue
+            frame = ev.shape.window
+            if frame in self.sealed and not self._input_empty(frame):
+                self.xext.XShapeCombineRectangles(self.dpy, frame, SHAPE_INPUT, 0, 0,
+                                                  None, 0, SHAPE_SET, UNSORTED)
+        self.x.XFlush(self.dpy)
 
     def set_inactive(self, win, on):
         one = c_long(1)
@@ -156,6 +231,9 @@ class X11:
         for w in self._both(win):
             self.xext.XShapeCombineRectangles(self.dpy, w, SHAPE_BOUNDING, 0, 0,
                                               None, 0, SHAPE_SET, UNSORTED)
+
+    def destroy(self, win):
+        self.x.XDestroyWindow(self.dpy, win)
 
     def flush(self):
         self.x.XFlush(self.dpy)

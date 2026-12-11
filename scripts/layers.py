@@ -28,6 +28,7 @@
 import json
 import os
 import re
+import select
 import signal
 import socket
 import struct
@@ -491,10 +492,17 @@ class Layers:
             back = next((c for c in reversed(self.focus_history) if c in live), None)
             if back is None and live:
                 back = next(iter(live))
-            target = back if back is not None else snap[out]["workspace"]["id"]
             self.restacking, self.restack_last = True, back
             self.restack_until = time.monotonic() + RESTACK_QUIET_S
-            self.cmd.command(f"[con_id={target}] focus")
+            if back is not None:
+                self.cmd.command(f"[con_id={back}] focus")
+            else:
+                # The active layer is empty (its last window just closed): the
+                # void takes the focus, as in apply(). Not the workspace: i3
+                # would draw every window of the other layers in the focused colour.
+                void = self.void_for(out, snap[out]["workspace"])
+                target = f"[id={void}]" if void else f"[con_id={snap[out]['workspace']['id']}]"
+                self.cmd.command(f"{target} focus")
         elif change == "move":
             snap = snapshot(self.cmd)
             out = next((o for o, m in snap.items()
@@ -540,12 +548,26 @@ def all_windows(node):
             yield from all_windows(child)
 
 
+def remove_stale_voids(cmd, x11):
+    """Void windows left by an older daemon. On `i3-msg restart` i3 saves the
+    tree and opens a placeholder window for each window in it, which the real
+    window then takes back. The old daemon exits at the same moment (i3 closed
+    its socket), so its void can be gone before that: the placeholder then stays
+    for good, a box with a title bar and an icon. i3 owns it, so `kill` would
+    close i3's own X connection: destroy the window itself instead."""
+    for con in all_windows(cmd.tree()):
+        if con.get("name") == VOID_CLASS:
+            x11.destroy(con["window"])
+    x11.sync()
+
+
 def cmd_watch():
     if not os.path.exists(LAYER_FILE):
         return 0
     take_pidfile(PIDFILE)
     cmd, events = Ipc(), Ipc()
     x11 = X11()
+    remove_stale_voids(cmd, x11)
     layers = Layers(cmd, x11)
 
     def stop(*_):
@@ -558,6 +580,13 @@ def cmd_watch():
         layers.apply_all()
         layers.publish()
         while True:
+            # Two inputs: i3's events, and X's ShapeNotify for the frames of the
+            # other layers (layers_x11.py: i3 makes their border clickable again).
+            # Xlib may already hold events it read, so drain it before waiting.
+            x11.shape_events()
+            ready, _, _ = select.select([events.sock, x11.fileno()], [], [])
+            if events.sock not in ready:
+                continue
             kind, ev = events.recv()
             if not kind & EVENT_BIT:
                 continue
