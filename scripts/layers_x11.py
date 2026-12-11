@@ -109,6 +109,7 @@ class X11:
         x.XMapWindow.argtypes = [c_void_p, Window]
         x.XDestroyWindow.argtypes = [c_void_p, Window]
         x.XRaiseWindow.argtypes = [c_void_p, Window]
+        x.XUnmapWindow.argtypes = [c_void_p, Window]
         x.XSetErrorHandler.argtypes = [ERROR_HANDLER]
         x.XSetErrorHandler.restype = c_void_p
         xe.XShapeCombineRectangles.argtypes = [c_void_p, Window, c_int, c_int, c_int,
@@ -239,6 +240,16 @@ class X11:
         frame = self.frame_of(win)
         if frame:
             self.x.XRaiseWindow(self.dpy, frame)
+
+    def set_hidden(self, win, on):
+        """Unmap (or map back) i3's frame around the window: nothing of it is
+        drawn and it takes no click, while the client and i3's tree stay as
+        they are (place, size, layer). i3 maps a frame only when its own idea of
+        it changes, so it leaves ours unmapped; an UnmapNotify for a frame it
+        just counts and ignores."""
+        frame = self.frame_of(win)
+        if frame:
+            (self.x.XUnmapWindow if on else self.x.XMapWindow)(self.dpy, frame)
 
     def destroy(self, win):
         self.x.XDestroyWindow(self.dpy, win)

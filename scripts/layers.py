@@ -25,6 +25,9 @@
 #   mark layer<N>_<con_id>   the window's layer
 #   mark layerfs_<con_id>    we took this window out of fullscreen because its
 #                            layer is not active; it goes back when it is
+#   mark layerhide_<con_id>  hidden by $mod+x (b-blank -> "layers blank"): its
+#                            frame is unmapped, nothing shows and nothing
+#                            takes the focus until $mod+x on that layer again
 # plus, in <runtime_dir>/i3rc-layers.json, the active layer of each monitor and
 # its layer history (the layers viewed there, least recent first).
 #
@@ -33,7 +36,7 @@
 # eww/scripts/workspaces.sh to show them in place of the workspaces.
 #
 # Keys reach us as i3 tick events: numkey.sh runs
-#   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output|pin"
+#   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output|pin|blank"
 #
 #   layers.py watch    the daemon (exec_always); exits at once if the mode is off
 #   layers.py enter    each monitor on layer 1; its other workspaces -> layers 2..9
@@ -58,7 +61,7 @@ LAYER_FILE = os.environ.get("I3RC_LAYER_FILE",
 DEBUG = os.environ.get("I3RC_LAYERS_DEBUG") == "1"
 LAYERS = range(1, 10)
 VOID_CLASS = "i3rc-layer-void"   # layers_x11.create_void's window: never a layer window
-OUR_MARK = re.compile(r"^layer(fs|[1-9])_\d+$")
+OUR_MARK = re.compile(r"^layer(fs|hide|[1-9])_\d+$")
 # How long the focus events our own restack causes are ignored, at most.
 RESTACK_QUIET_S = 0.3
 
@@ -245,6 +248,7 @@ def snapshot(ipc):
                 "focused": con.get("focused", False),
                 "layerfs": f"layerfs_{con['id']}" in con.get("marks", ()),
                 "pinned": bool(con.get("sticky")),
+                "hidden": f"layerhide_{con['id']}" in con.get("marks", ()),
             })
         out[name] = {"workspace": shown,
                      "others": [ws for ws in workspaces if ws is not shown],
@@ -280,6 +284,7 @@ class Layers:
         self.last_bar = None             # what the bar shows now
         self.voids = {}                  # output -> X id of its void window
         self.pinned = {}                 # output -> X ids of its pinned windows to raise
+        self.hidden = set()              # X ids whose frame we unmapped
 
     def active(self, output):
         return int(self.state["active"].get(output, 1))
@@ -309,7 +314,13 @@ class Layers:
                 # Opened while the daemon was down: it joins the active layer.
                 w["layer"] = n
                 set_layer(self.cmd, w["con_id"], n)
-            live = w["layer"] == n or w["pinned"]
+            if w["hidden"]:
+                self.x11.set_hidden(w["window"], True)
+                self.hidden.add(w["window"])
+            elif w["window"] in self.hidden:
+                self.x11.set_hidden(w["window"], False)
+                self.hidden.discard(w["window"])
+            live = (w["layer"] == n or w["pinned"]) and not w["hidden"]
             self.x11.set_click_through(w["window"], not live)
             self.x11.set_inactive(w["window"], not live)
             if not live and w["fullscreen"]:
@@ -325,9 +336,10 @@ class Layers:
         # A fullscreen window of the active layer already covers the monitor, and
         # focusing other windows under it would only fight i3's fullscreen.
         def is_live(w):
-            return w["layer"] == n or w["pinned"]
+            return (w["layer"] == n or w["pinned"]) and not w["hidden"]
         covered = any(is_live(w) and w["fullscreen"] for w in wins)
-        self.pinned[output] = [] if covered else [w["window"] for w in wins if w["pinned"]]
+        self.pinned[output] = [] if covered else [w["window"] for w in wins
+                                                  if w["pinned"] and not w["hidden"]]
         if not covered:
             # Behind the active layer the others follow the layer history of
             # this monitor: the layer viewed just before sits right behind it,
@@ -344,7 +356,9 @@ class Layers:
                     return (1, viewed[w["layer"]])
                 return (0, -((w["layer"] - n) % len(LAYERS)))
             hist = {c: i for i, c in enumerate(self.focus_history)}
-            others = sorted((w for w in wins if not is_live(w)), key=depth)
+            # A hidden window is never focused: no key may reach it unseen.
+            others = sorted((w for w in wins if not is_live(w) and not w["hidden"]),
+                            key=depth)
             # Pinned windows first: the last focus goes to the window of the
             # layer used last, not to the pinned one. raise_pinned() then
             # puts the pinned ones back on top. With keep_focus the focused
@@ -461,6 +475,26 @@ class Layers:
             self.send_output(output)
         elif verb == "pin":
             self.pin(output)
+        elif verb == "blank":
+            self.blank(output)
+
+    def blank(self, output):
+        """$mod+x: hide every window of the active layer, or, when some of them
+        are hidden, show them all again. Pinned windows are in every layer, so
+        they stay. The bar keeps the layer and counts them in "all", not in
+        "visible" (eww/scripts/windows.py): 0/2 says something is hidden."""
+        n = self.active(output)
+        wins = [w for w in snapshot(self.cmd).get(output, {}).get("windows", ())
+                if w["layer"] == n and not w["pinned"]]
+        hidden = [w for w in wins if w["hidden"]]
+        if hidden:
+            cmd = [f"[con_id={w['con_id']}] unmark layerhide_{w['con_id']}" for w in hidden]
+        else:
+            cmd = [f"[con_id={w['con_id']}] mark --add layerhide_{w['con_id']}" for w in wins]
+        if cmd:
+            self.cmd.command("; ".join(cmd))
+            self.apply(output)
+            self.publish()
 
     def pin(self, output):
         """Pin the focused window to every layer, or unpin it into the active one."""
@@ -560,7 +594,7 @@ class Layers:
             me = next(w for w in snap[out]["windows"] if w["con_id"] == cid)
             layer = me["layer"]
             n = self.active(out)
-            if layer is None or layer == n or me["pinned"]:
+            if (layer is None or layer == n or me["pinned"]) and not me["hidden"]:
                 if cid in self.focus_history:
                     self.focus_history.remove(cid)
                 self.focus_history.append(cid)
@@ -568,7 +602,7 @@ class Layers:
             # Keyboard (focus_dir.sh) or an app put the focus on another layer:
             # send it back to the active one.
             live = {w["con_id"] for w in snap[out]["windows"]
-                    if w["layer"] == n or w["pinned"]}
+                    if (w["layer"] == n or w["pinned"]) and not w["hidden"]}
             back = next((c for c in reversed(self.focus_history) if c in live), None)
             if back is None and live:
                 back = next(iter(live))
@@ -621,6 +655,10 @@ class Layers:
             if win:
                 self.x11.set_click_through(win, False)
                 self.x11.set_inactive(win, False)
+        # Hidden ones show again: the mark stays, so the next daemon hides them
+        # again (an i3 restart), and `exit` drops it.
+        for win in self.hidden:
+            self.x11.set_hidden(win, False)
         self.x11.sync()
 
 
@@ -748,6 +786,8 @@ def cmd_exit():
             continue
         x11.set_click_through(con["window"], False)
         x11.set_inactive(con["window"], False)
+        if f"layerhide_{con['id']}" in marks:
+            x11.set_hidden(con["window"], False)
         for m in marks:
             cmds.append(f"[con_id={con['id']}] unmark {m}")
         if f"layerfs_{con['id']}" in marks:
@@ -773,6 +813,7 @@ def cmd_status():
         out[output] = {
             "active": int(state["active"].get(output, 1)),
             "windows": [{"con_id": w["con_id"], "layer": w["layer"], "pinned": w["pinned"],
+                         "hidden": w["hidden"],
                          "name": w["name"]}
                         for w in mon["windows"]],
         }

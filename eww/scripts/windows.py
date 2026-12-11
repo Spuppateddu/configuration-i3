@@ -17,7 +17,9 @@
 # In the layer desktop ($mod+y, scripts/layers.py) only the active layer counts:
 # the other layers' windows take no clicks and cover nothing. Their layer is the
 # mark layer<N>_<con_id>, the active layer of each output is in layers.py's
-# state file, and layers.py's ticks are an event here too.
+# state file, and layers.py's ticks are an event here too. A window hidden by
+# $mod+x there (mark layerhide_<con_id>) counts in "all" but is never visible
+# and covers nothing, so the bar says 0/2: something is hidden.
 import json
 import os
 import re
@@ -154,6 +156,10 @@ def clickable(rect, above, area):
     return False
 
 
+def hidden(con):
+    return f"layerhide_{con['id']}" in con.get("marks", ())
+
+
 def count(ws, layer=None):
     """layer: the active layer in the layer desktop, else None (every window).
     A window with no layer mark yet counts as the active layer, as layers.py
@@ -162,17 +168,18 @@ def count(ws, layer=None):
         if any((w.get("window_properties") or {}).get("class") == "i3rc-layer-void"
                for w in leaves(con)):
             return False
-        return layer is None or all(layer_of(w) in (None, layer) for w in leaves(con))
+        return layer is None or all(layer_of(w) in (None, layer) or w.get("sticky")
+                                    for w in leaves(con))
 
     allw = [w for w in leaves(ws) if live(w)]
     area = ws["rect"]
-    fs = [w for w in allw if w.get("fullscreen_mode") == 1]
+    fs = [w for w in allw if w.get("fullscreen_mode") == 1 and not hidden(w)]
     if fs:
         return {"vis": 1, "all": len(allw)}
     # Bottom to top: (rect, window) pairs. A floating con is drawn as one frame.
-    stack = [(w["rect"], w) for w in shown_tiled(ws) if live(w)]
+    stack = [(w["rect"], w) for w in shown_tiled(ws) if live(w) and not hidden(w)]
     for fc in ws.get("floating_nodes", []):
-        if live(fc):
+        if live(fc) and not any(hidden(w) for w in leaves(fc)):
             stack.append((fc["rect"], fc))
     vis = 0
     for i, (r, _) in enumerate(stack):

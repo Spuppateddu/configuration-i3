@@ -71,6 +71,31 @@ SKIP_CLASS_RE=${I3RC_FLOAT_SKIP:-'^(flameshot|i3lock|i3rc-layer-void)$'}
 # jq's tree walk. floating_nodes too, or every floating window is invisible here.
 JQ_DESC='def desc: recurse(.nodes[]?, .floating_nodes[]?);'
 
+# The layer desktop (layers.py, $mod+y): every layer is on one workspace, so a
+# new window may only be placed against, and snapped to, the windows of its own
+# layer and the pinned (sticky) ones, never a hidden one ($mod+x) or layers.py's
+# invisible focus holder. A floating con's layer is its window's mark
+# layer<N>_<con_id>; a window not marked yet joins its monitor's active layer,
+# from layers.py's state file. $act is {} outside the layer desktop: no filter.
+LAYER_FILE=${I3RC_LAYER_FILE:-$HOME/.i3rc/85-layer-mode.local}
+JQ_LAYER='
+def wins: desc | select(.window != null);
+def lay: [wins | (.marks // [])[] | select(test("^layer[1-9]_[0-9]+$")) | .[5:6] | tonumber] | first;
+def pinned: any(wins; .sticky);
+def hid: any(wins | (.marks // [])[]; startswith("layerhide_"));
+def void: any(wins; .window_properties.class? == "i3rc-layer-void");
+def same_layer($me): (void | not) and (hid | not)
+    and ($me == null or pinned or (lay as $l | $l == null or $l == $me));'
+
+# layers.py's active layer per output, as JSON: {} outside the layer desktop.
+active_layers() {
+    if [ -e "$LAYER_FILE" ]; then
+        jq -c '.active // {}' "$(i3rc_runtime_dir)/i3rc-layers.json" 2>/dev/null || echo '{}'
+    else
+        echo '{}'
+    fi
+}
+
 # Prints "<state> <x> <y> <w> <h>" for the focused window: its floating state
 # and the rect of the workspace it is on.
 focused_state() {
@@ -103,17 +128,21 @@ con_state_of() {
 # us — no state to remember between events, and it works from desktop_mode.sh
 # too. It is 0 on every window when the previous one was tiled or is gone.
 peers_of() {
-    i3-msg -t get_tree | jq -r --argjson id "$1" "$JQ_DESC"'
-        [ desc | select(.type == "workspace")
+    i3-msg -t get_tree | jq -r --argjson id "$1" --argjson act "$(active_layers)" \
+        "$JQ_DESC$JQ_LAYER"'
+        (first(.nodes[] | select([desc | select(.id == $id)] | length > 0) | .name) // "") as $out
+        | [ desc | select(.type == "workspace")
                | select([desc | select(.id == $id)] | length > 0) ]
         | first // empty
         | . as $ws
         | ([ $ws.floating_nodes[]
-             | select([desc | select(.id == $id)] | length > 0)
-             | .id ] | first) as $self
+             | select([desc | select(.id == $id)] | length > 0) ] | first) as $selfc
+        | ($selfc.id) as $self
+        | (($selfc // {} | lay) // ($act[$out] // null)) as $me
         | ([ $ws.focus[]? | select(. != $self) ] | first) as $prev
         | $ws.floating_nodes[]
         | select(.id != $self)
+        | select(same_layer($me))
         | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height) \(if .id == $prev then 1 else 0 end)"'
 }
 
@@ -123,7 +152,8 @@ peers_of() {
 # the edges of the overlapping rects cut it into cells, hidden when every cell
 # is. The new window never counts as hiding one.
 visible_peers_of() {
-    i3-msg -t get_tree | jq -r --argjson id "$1" "$JQ_DESC"'
+    i3-msg -t get_tree | jq -r --argjson id "$1" --argjson act "$(active_layers)" \
+        "$JQ_DESC$JQ_LAYER"'
         def hit($a; $b): $b.x < $a.x + $a.width and $a.x < $b.x + $b.width
                      and $b.y < $a.y + $a.height and $a.y < $b.y + $b.height;
         def covered($r; $above):
@@ -140,11 +170,15 @@ visible_peers_of() {
                      . as $c | any($o[]; .x <= $c.cx and $c.cx < .x + .width
                                      and .y <= $c.cy and $c.cy < .y + .height) )
               end;
-        [ desc | select(.type == "workspace")
+        (first(.nodes[] | select([desc | select(.id == $id)] | length > 0) | .name) // "") as $out
+        | [ desc | select(.type == "workspace")
                | select([desc | select(.id == $id)] | length > 0) ]
         | first // empty
+        | (([ .floating_nodes[] | select([desc | select(.id == $id)] | length > 0) ]
+            | first // {} | lay) // ($act[$out] // null)) as $me
         | [ .floating_nodes[]
             | select([desc | select(.id == $id)] | length == 0)
+            | select(same_layer($me))
             | .rect ] as $f
         | range(0; $f | length) as $i
         | select(covered($f[$i]; $f[$i + 1:]) | not)

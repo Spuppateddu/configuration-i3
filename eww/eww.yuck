@@ -252,10 +252,10 @@
     ;; to_entries keeps workspaces.sh's group_by order, so cards don't reshuffle.
     (detachedcards
       :wssl {jq(wsmap, "if ${others} then [to_entries[] | select(.key != \"${mon}\") | .value] else [] end")})
-    ;; "1/2": visible in the unfocused colour, all in the focused one — both
-    ;; from focus.local.scss, written by best-linux-environment. They sit on
-    ;; one chip with one background, picked there so any colour pair reads
-    ;; (yellow + dark red: red behind, all the text yellow).
+    ;; "1/2": visible / all windows. They sit on one chip, coloured by
+    ;; focus.local.scss (written by best-linux-environment): the primary colour
+    ;; behind, all the text in the secondary one (yellow chip, dark red text).
+    ;; In the layer desktop a window hidden by $mod+x counts in "all" only.
     (box :class "barchip wincount" :space-evenly false :valign "center"
          :visible {(wincount[mon]?.all ?: 0) > 0 || bartext != ""}
          :tooltip "Visible (clickable) windows / all windows on this workspace"

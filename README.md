@@ -275,6 +275,7 @@ the bottom, in ring order (from layer 2: 3, then 4, ..., then 1).
 | `$mod+o` | focus the other monitor | the same |
 | `$mod+Shift+o` | send the window to the other monitor, into its active layer | the same, then `float.sh fit` |
 | `$mod+Shift+a` | pin the window to every layer, or unpin it into the active one | `sticky toggle`: on every workspace |
+| `$mod+x` | hide every window of the active layer (pinned ones stay), or show them again | `b-blank`: the workspace off |
 | `$mod+h/j/k/l`, `$mod+←↓↑→` | focus by position, among the active layer only | among every window |
 
 A **pinned** window is in every layer: it stays clickable and takes the keyboard
@@ -286,6 +287,16 @@ the pinned one. The pin is i3's
 `sticky` flag, so the Firefox Picture-in-Picture player (sticky by `for_window`)
 is pinned from the start, and a window stays pinned (sticky) when you leave the
 layer desktop. `$mod+Shift+n` on a pinned window unpins it into layer n.
+
+A **hidden** layer (`$mod+x`, through best-linux-environment's `b-blank`) keeps its
+windows where they are: their i3 frames are only unmapped, so nothing shows, no
+click lands and no key reaches them. The layer stays in the bar, and the window
+counter shows them in the total only (`0/2`), so you can see something is hidden.
+`$mod+x` on that layer shows them again.
+
+Snapping (a new window's spot, `$mod+r` moves and resizes, `float.sh`,
+`window_mode.py`) and `$mod+h/j/k/l` see only the active layer and the pinned
+windows, never another layer's or a hidden one.
 
 The bar shows **layers instead of workspaces**: the ones holding a window, plus
 the active one (click one to go there), and the "visible / all" counter counts

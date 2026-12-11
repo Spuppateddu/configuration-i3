@@ -76,6 +76,8 @@ def sign: if $dir == "left" or $dir == "up" then -1 else 1 end;
         | select(($layers | not) or .sticky
                  or (layer as $l | $l == $cl or $l == "" or $cl == ""))
         | select(.window_properties.class != "i3rc-layer-void")
+        # Hidden by $mod+x in the layer desktop (layers.py): not there to focus.
+        | select([(.marks // [])[] | select(startswith("layerhide_"))] | length == 0)
         | (mid) as $m
         | ((($m[$f] - $c[$f]) * sign)) as $fwd
         | (($m[$s] - $c[$s]) | fabs) as $side

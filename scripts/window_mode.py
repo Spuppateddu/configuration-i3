@@ -175,17 +175,55 @@ def visible(frames):
     return [f for i, f in enumerate(frames) if not covered(f, frames[i + 1:])]
 
 
+LAYER_MARK = re.compile(r"^layer([1-9])_(\d+)$")
+
+
+def layer_info(fc):
+    """(layer, pinned, hidden) of a floating con in the layer desktop
+    (layers.py): layer from its window's mark layer<N>_<con_id> (None with no
+    mark: outside the layer desktop, or not marked yet). A pinned (sticky)
+    window is in every layer, and layers.py keeps its mark on the active one;
+    a hidden one ($mod+x) shows nothing."""
+    for c in walk(fc):
+        if c.get("window") is None:
+            continue
+        marks = c.get("marks", ())
+        layer = None
+        for m in marks:
+            hit = LAYER_MARK.match(m)
+            if hit and int(hit.group(2)) == c["id"]:
+                layer = int(hit.group(1))
+        return layer, bool(c.get("sticky")), f"layerhide_{c['id']}" in marks
+    return None, False, False
+
+
 def neighbours(tree, con_id):
     """Frames of the other floating windows on con_id's workspace that can be
     seen: what a move or resize snaps against. i3 lists floating_nodes bottom
-    to top. Our own window never counts as hiding one: it is the one moving."""
+    to top. Our own window never counts as hiding one: it is the one moving.
+
+    In the layer desktop only the windows of our own layer count, plus the
+    pinned ones (in every layer): the other layers take no clicks, and the
+    hidden ones show nothing."""
     for ws in walk(tree):
         if ws.get("type") != "workspace":
             continue
         frames = ws.get("floating_nodes", ())
-        if any(c.get("id") == con_id for fc in frames for c in walk(fc)):
-            return visible([rect(fc["rect"]) for fc in frames
-                            if not any(c.get("id") == con_id for c in walk(fc))])
+        mine = next((fc for fc in frames
+                     if any(c.get("id") == con_id for c in walk(fc))), None)
+        if mine is None:
+            continue
+        me = layer_info(mine)[0]
+
+        def same_layer(fc):
+            # layers.py's invisible focus holder is no window to snap to.
+            if any((c.get("window_properties") or {}).get("class") == "i3rc-layer-void"
+                   for c in walk(fc)):
+                return False
+            layer, pinned, hidden = layer_info(fc)
+            return not hidden and (pinned or me is None or layer in (None, me))
+        return visible([rect(fc["rect"]) for fc in frames
+                        if fc is not mine and same_layer(fc)])
     return []
 
 
