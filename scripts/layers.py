@@ -8,6 +8,11 @@
 # mouse clicks go through them (layers_x11.py). So a terminal on layer 2 can sit
 # beside the Firefox of layer 1, with Firefox still readable.
 #
+# A pinned window is in every layer: it stays live whatever layer is active
+# ($mod+Shift+a, "layers pin"). The pin is i3's own `sticky` flag, so it
+# survives a restart, and a sticky window (the Firefox PiP player) is pinned
+# from the start. Sending a pinned window to a layer unpins it.
+#
 # State lives in i3 itself, so it survives `i3-msg restart`:
 #   mark layer<N>_<con_id>   the window's layer
 #   mark layerfs_<con_id>    we took this window out of fullscreen because its
@@ -20,7 +25,7 @@
 # eww/scripts/workspaces.sh to show them in place of the workspaces.
 #
 # Keys reach us as i3 tick events: numkey.sh runs
-#   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output"
+#   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output|pin"
 #
 #   layers.py watch    the daemon (exec_always); exits at once if the mode is off
 #   layers.py enter    each monitor on layer 1; its other workspaces -> layers 2..9
@@ -231,6 +236,7 @@ def snapshot(ipc):
                 "floating": con.get("floating") in ("user_on", "auto_on"),
                 "focused": con.get("focused", False),
                 "layerfs": f"layerfs_{con['id']}" in con.get("marks", ()),
+                "pinned": bool(con.get("sticky")),
             })
         out[name] = {"workspace": shown,
                      "others": [ws for ws in workspaces if ws is not shown],
@@ -287,7 +293,7 @@ class Layers:
                 # Opened while the daemon was down: it joins the active layer.
                 w["layer"] = n
                 set_layer(self.cmd, w["con_id"], n)
-            live = w["layer"] == n
+            live = w["layer"] == n or w["pinned"]
             self.x11.set_click_through(w["window"], not live)
             self.x11.set_inactive(w["window"], not live)
             if not live and w["fullscreen"]:
@@ -302,7 +308,9 @@ class Layers:
 
         # A fullscreen window of the active layer already covers the monitor, and
         # focusing other windows under it would only fight i3's fullscreen.
-        if not any(w["layer"] == n and w["fullscreen"] for w in wins):
+        def is_live(w):
+            return w["layer"] == n or w["pinned"]
+        if not any(is_live(w) and w["fullscreen"] for w in wins):
             # Behind the active layer the others follow the layer history of
             # this monitor: the layer viewed just before sits right behind it,
             # the one before that further back, like alt-tab. Layers never
@@ -318,8 +326,8 @@ class Layers:
                     return (1, viewed[w["layer"]])
                 return (0, -((w["layer"] - n) % len(LAYERS)))
             hist = {c: i for i, c in enumerate(self.focus_history)}
-            others = sorted((w for w in wins if w["layer"] != n), key=depth)
-            live = sorted((w for w in wins if w["layer"] == n),
+            others = sorted((w for w in wins if not is_live(w)), key=depth)
+            live = sorted((w for w in wins if is_live(w)),
                           key=lambda w: hist.get(w["con_id"], -1))
             order = others + live
             cmds += [f"[con_id={w['con_id']}] focus" for w in order]
@@ -350,7 +358,8 @@ class Layers:
         bar = {}
         for output, mon in snap.items():
             n = self.active(output)
-            used = {w["layer"] or n for w in mon["windows"]} | {n}
+            # A pinned window is in every layer: it makes none of them "used".
+            used = {w["layer"] or n for w in mon["windows"] if not w["pinned"]} | {n}
             bar[output] = {"active": n, "layers": sorted(used)}
         if bar == self.last_bar:
             return
@@ -408,6 +417,8 @@ class Layers:
                 # moving a window to a workspace and switching to it.
                 con = self.focused_window(output)
                 if con is not None:
+                    # A pinned window sent to a layer is anchored there again.
+                    self.cmd.command(f"[con_id={con}] sticky disable")
                     set_layer(self.cmd, con, n)
                     if con in self.focus_history:
                         self.focus_history.remove(con)
@@ -417,6 +428,21 @@ class Layers:
             self.view(output, clamp(self.active(output) + (1 if verb == "next" else -1)))
         elif verb == "send-output":
             self.send_output(output)
+        elif verb == "pin":
+            self.pin(output)
+
+    def pin(self, output):
+        """Pin the focused window to every layer, or unpin it into the active one."""
+        snap = snapshot(self.cmd)
+        w = next((w for w in snap.get(output, {}).get("windows", ()) if w["focused"]), None)
+        if w is None:
+            return
+        # Either way its layer mark becomes the active layer: that is where an
+        # unpinned window stays, and the bar then shows no stale layer for it.
+        set_layer(self.cmd, w["con_id"], self.active(output))
+        self.cmd.command(f"[con_id={w['con_id']}] sticky {'disable' if w['pinned'] else 'enable'}")
+        self.apply(output)
+        self.publish()
 
     def view(self, output, n):
         # The layer we leave and the one we show both go to the end of the
@@ -498,16 +524,18 @@ class Layers:
                         if any(w["con_id"] == cid for w in m["windows"])), None)
             if out is None:
                 return
-            layer = next(w["layer"] for w in snap[out]["windows"] if w["con_id"] == cid)
+            me = next(w for w in snap[out]["windows"] if w["con_id"] == cid)
+            layer = me["layer"]
             n = self.active(out)
-            if layer is None or layer == n:
+            if layer is None or layer == n or me["pinned"]:
                 if cid in self.focus_history:
                     self.focus_history.remove(cid)
                 self.focus_history.append(cid)
                 return
             # Keyboard (focus_dir.sh) or an app put the focus on another layer:
             # send it back to the active one.
-            live = {w["con_id"] for w in snap[out]["windows"] if w["layer"] == n}
+            live = {w["con_id"] for w in snap[out]["windows"]
+                    if w["layer"] == n or w["pinned"]}
             back = next((c for c in reversed(self.focus_history) if c in live), None)
             if back is None and live:
                 back = next(iter(live))
@@ -705,7 +733,8 @@ def cmd_status():
     for output, mon in snapshot(ipc).items():
         out[output] = {
             "active": int(state["active"].get(output, 1)),
-            "windows": [{"con_id": w["con_id"], "layer": w["layer"], "name": w["name"]}
+            "windows": [{"con_id": w["con_id"], "layer": w["layer"], "pinned": w["pinned"],
+                         "name": w["name"]}
                         for w in mon["windows"]],
         }
     print(json.dumps(out, indent=2))

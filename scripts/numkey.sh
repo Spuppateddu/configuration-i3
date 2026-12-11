@@ -12,6 +12,7 @@
 #   numkey.sh next|prev     $mod+Control+→/←  workspace     | layer
 #   numkey.sh output-focus  $mod+o            focus the other monitor
 #   numkey.sh output-send   $mod+Shift+o      window to the other monitor
+#   numkey.sh pin           $mod+Shift+a      sticky toggle | pin to every layer
 #
 # Workspace 10 ($mod+0) has no layer: in the layer desktop it does nothing.
 set -u
@@ -20,7 +21,7 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LAYER_FILE=${I3RC_LAYER_FILE:-$HOME/.i3rc/85-layer-mode.local}
 
 usage() {
-    printf 'usage: %s view|send <n> | next | prev | output-focus | output-send\n' "${0##*/}" >&2
+    printf 'usage: %s view|send <n> | next | prev | output-focus | output-send | pin\n' "${0##*/}" >&2
     exit 2
 }
 
@@ -30,7 +31,7 @@ verb=${1:-}
 arg=${2:-}
 case $verb in
     view|send) [[ $arg =~ ^[0-9]+$ ]] || usage ;;
-    next|prev|output-focus|output-send) [ -z "$arg" ] || usage ;;
+    next|prev|output-focus|output-send|pin) [ -z "$arg" ] || usage ;;
     *) usage ;;
 esac
 
@@ -40,6 +41,7 @@ if [ -e "$LAYER_FILE" ]; then
         next|prev) tick "$verb" ;;
         output-focus) i3-msg -q focus output next; "$HERE/warp_pointer.sh" ;;
         output-send) tick send-output ;;
+        pin)         tick pin ;;
     esac
     exit 0
 fi
@@ -50,4 +52,6 @@ case $verb in
     next|prev)    i3-msg -q "workspace $verb"; "$HERE/warp_pointer.sh" ;;
     output-focus) i3-msg -q focus output next; "$HERE/warp_pointer.sh" ;;
     output-send)  i3-msg -q move container to output next; exec "$HERE/float.sh" fit ;;
+    # i3's own pin: a floating window shown on every workspace of its monitor.
+    pin)          i3-msg -q sticky toggle ;;
 esac

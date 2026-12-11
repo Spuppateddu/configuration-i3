@@ -274,7 +274,14 @@ the bottom, in ring order (from layer 2: 3, then 4, ..., then 1).
 | `$mod+0`, `$mod+Shift+0` | nothing (no layer 10) | workspace 10 |
 | `$mod+o` | focus the other monitor | the same |
 | `$mod+Shift+o` | send the window to the other monitor, into its active layer | the same, then `float.sh fit` |
+| `$mod+Shift+a` | pin the window to every layer, or unpin it into the active one | `sticky toggle`: on every workspace |
 | `$mod+h/j/k/l`, `$mod+←↓↑→` | focus by position, among the active layer only | among every window |
+
+A **pinned** window is in every layer: it stays clickable and takes the keyboard
+whatever layer is active, stacked with that layer's windows. The pin is i3's
+`sticky` flag, so the Firefox Picture-in-Picture player (sticky by `for_window`)
+is pinned from the start, and a window stays pinned (sticky) when you leave the
+layer desktop. `$mod+Shift+n` on a pinned window unpins it into layer n.
 
 The bar shows **layers instead of workspaces**: the ones holding a window, plus
 the active one (click one to go there), and the "visible / all" counter counts
@@ -283,7 +290,10 @@ to an invisible 1x1 window, so every border shows the unfocused colour.
 
 A **fullscreen** window (a game, a video) works as usual in its layer. Leave
 that layer and it drops out of fullscreen, still in sight; come back and it is
-fullscreen again.
+fullscreen again. A pinned window is live on every layer, so a pinned
+fullscreen window stays fullscreen whatever layer you show. To get the other layers back, leave
+fullscreen (`$mod+f`), or unpin it (`$mod+Shift+a`): it then drops out of
+fullscreen when you leave its layer, like any other window.
 
 How it works:
 
