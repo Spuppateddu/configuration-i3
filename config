@@ -19,7 +19,8 @@ exec --no-startup-id xss-lock --transfer-sleep-lock -- ~/.i3rc/scripts/lock.sh -
 # these monitors, or the best resolution and rate. A fixed xrandr line here fought
 # it at every login and reload, and left the wallpaper painted for the wrong layout.
 
-exec_always --no-startup-id picom --config ~/.i3rc/picom/picom.conf
+# A fresh picom at every reload, never a second one: restart_picom.sh.
+exec_always --no-startup-id ~/.i3rc/scripts/restart_picom.sh
 # Second -config = this machine's font size (git-ignored, from
 # best-linux-environment's fonts.local). Later file wins; a missing one is fine.
 exec_always --no-startup-id dunst -config ~/.i3rc/dunst/dunstrc -config ~/.i3rc/dunst/size.local.conf
