@@ -284,9 +284,11 @@ class Layers:
     def active(self, output):
         return int(self.state["active"].get(output, 1))
 
-    def apply(self, output, snap=None):
+    def apply(self, output, snap=None, keep_focus=False):
         """Active layer on top and live, every other layer translucent and
-        click-through, in one i3 command so i3 draws once."""
+        click-through, in one i3 command so i3 draws once. keep_focus: the
+        focused window keeps the focus (fullscreen on/off, pin/unpin), instead
+        of the layer's last window getting it (a layer switch)."""
         t0 = time.monotonic()
         snap = snap or snapshot(self.cmd)
         mon = snap.get(output)
@@ -345,9 +347,11 @@ class Layers:
             others = sorted((w for w in wins if not is_live(w)), key=depth)
             # Pinned windows first: the last focus goes to the window of the
             # layer used last, not to the pinned one. raise_pinned() then
-            # puts the pinned ones back on top.
+            # puts the pinned ones back on top. With keep_focus the focused
+            # window goes last whatever it is, so the focus stays on it.
             live = sorted((w for w in wins if is_live(w)),
-                          key=lambda w: (not w["pinned"], hist.get(w["con_id"], -1)))
+                          key=lambda w: (keep_focus and w["focused"], not w["pinned"],
+                                         hist.get(w["con_id"], -1)))
             order = others + live
             cmds += [f"[con_id={w['con_id']}] focus" for w in order]
             if live:
@@ -468,7 +472,7 @@ class Layers:
         # unpinned window stays, and the bar then shows no stale layer for it.
         set_layer(self.cmd, w["con_id"], self.active(output))
         self.cmd.command(f"[con_id={w['con_id']}] sticky {'disable' if w['pinned'] else 'enable'}")
-        self.apply(output)
+        self.apply(output, keep_focus=True)
         self.publish()
 
     def view(self, output, n):
@@ -606,7 +610,7 @@ class Layers:
         elif change == "fullscreen_mode":
             out = self.output_of.get(cid)
             if out is not None:
-                self.apply(out)
+                self.apply(out, keep_focus=True)
 
     def cleanup(self):
         """Every window we touched clickable and opaque again. Not when a newer
