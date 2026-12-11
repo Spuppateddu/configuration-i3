@@ -96,7 +96,9 @@ tiling_drag off
 
 # ── Core bindings ─────────────────────────────────────────────────────────
 bindsym $mod+Return exec alacritty
-bindsym $mod+q kill
+# Through close.sh: i3's kill, but eww's calendar popup ignores it, so on that one
+# it closes the popup through eww.
+bindsym $mod+q exec --no-startup-id ~/.i3rc/scripts/close.sh
 bindsym $mod+b exec --no-startup-id firefox --new-window
 bindsym $mod+n exec --no-startup-id firefox --private-window
 
@@ -301,6 +303,9 @@ for_window [class=".*" tiling_from="auto"] floating enable
 for_window [class=".*"] border normal 3
 # layers.py's invisible focus holder for an empty layer: 1x1, no frame at all.
 for_window [class="^i3rc-layer-void$"] floating enable, border none
+# The bar's calendar popup ($mod-free: a click on the clock) takes the focus
+# when it opens, so its border shows the focused colour and the keys reach it.
+for_window [class="^Eww$" title="^Eww - calendar$"] focus
 
 # `border normal 3` above also puts back the border Alacritty drops via
 # _MOTIF_WM_HINTS. These two cover windows floated or tiled after the fact.

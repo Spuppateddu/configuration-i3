@@ -577,7 +577,9 @@ class Layers:
             self.output_of[cid] = out
             self.focus_history.append(cid)
             if any(w["con_id"] == cid and w["pinned"] for w in snap[out]["windows"]):
-                self.apply(out, snap)   # born sticky (PiP): pinned, on top
+                # Born sticky (PiP, eww's calendar popup): pinned, on top. If
+                # i3 gave it the focus, it keeps it.
+                self.apply(out, snap, keep_focus=True)
             if con.get("floating") not in ("user_on", "auto_on"):
                 self.cmd.command(f"[con_id={cid}] floating enable")
             self.publish()

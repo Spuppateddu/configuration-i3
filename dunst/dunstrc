@@ -51,7 +51,7 @@
     icon_theme = "Papirus-Dark, Adwaita"
     enable_recursive_icon_lookup = true
 
-    corner_radius = 12
+    corner_radius = 0
     ignore_dbusclose = false
     force_xwayland = false
     force_xinerama = false

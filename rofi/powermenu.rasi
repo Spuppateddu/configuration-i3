@@ -19,7 +19,7 @@ window {
     location:         center;
     width:            260px;
     border:           2px;
-    border-radius:    14px;
+    border-radius:    0;
     border-color:     @accent;
     background-color: @base;
 }
@@ -33,14 +33,14 @@ mainbox {
 
 inputbar {
     padding:          8px 12px;
-    border-radius:    10px;
+    border-radius:    0;
     background-color: @surface0;
     children:         [ "prompt" ];
 }
 
 prompt {
     padding:          0 6px;
-    border-radius:    6px;
+    border-radius:    0;
     background-color: @second;
     text-color:       @on-second;
 }
@@ -54,7 +54,7 @@ listview {
 
 element {
     padding:          8px 12px;
-    border-radius:    8px;
+    border-radius:    0;
     background-color: transparent;
     text-color:       @text;
     cursor:           pointer;

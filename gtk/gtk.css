@@ -40,15 +40,18 @@ popover.background > contents {
   background-color: @cat_base;
   color: @cat_text;
   border: 1px solid @cat_surface1;
-  border-radius: 12px;
+  border-radius: 0;
   padding: 6px;
 }
 
-/* Rounded window + soft shadow instead of the hard black border */
+/* Square window + soft shadow instead of the hard black border. Adwaita
+   rounds a popup menu's own frame too (.csd.popup decoration): square. */
 menu decoration,
 .menu decoration,
+.csd.popup decoration,
+.popup decoration,
 popover.background {
-  border-radius: 12px;
+  border-radius: 0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
@@ -56,7 +59,7 @@ popover.background {
 menu menuitem,
 .menu menuitem,
 popover.background modelbutton {
-  border-radius: 8px;
+  border-radius: 0;
   padding: 7px 14px;
   margin: 1px 2px;
   color: @cat_text;
