@@ -18,4 +18,22 @@ for _ in $(seq 20); do
     sleep 0.1
 done
 
+# No real GPU driver, e.g. a new kernel booted without its NVIDIA module: X
+# then runs on a plain framebuffer and OpenGL is software (llvmpipe), or missing.
+# picom there only redraws whole windows: typed text and the bar clock never show,
+# so the keyboard looks dead (romolo, 2026-12-12). No compositor is the safe
+# choice: windows lose shadows and fades, but everything draws.
+software_gl() {
+    command -v glxinfo >/dev/null 2>&1 || return 1   # cannot tell: start picom
+    local out
+    out="$(glxinfo -B 2>/dev/null)" || return 0      # no GLX at all
+    grep -qiE "renderer string:.*(llvmpipe|softpipe|software)" <<<"$out"
+}
+if software_gl; then
+    command -v notify-send >/dev/null 2>&1 \
+        && notify-send -u critical "No GPU driver" \
+            "OpenGL is software only, so picom is off. Check the GPU driver (nvidia-smi)."
+    exit 0
+fi
+
 exec picom --config "$HOME/.i3rc/picom/picom.conf"
