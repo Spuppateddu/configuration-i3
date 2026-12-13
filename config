@@ -96,7 +96,12 @@ floating_modifier $mod
 tiling_drag off
 
 # ── Core bindings ─────────────────────────────────────────────────────────
-bindsym $mod+Return exec alacritty
+# -q hides Alacritty's yellow WARN bar; errors still show. Claude Code copies
+# twice at once (xclip, plus OSC 52 through tmux), so Alacritty loses the race for
+# the X clipboard and warns "Failed to set new owner of XCB selection", though the
+# text is copied anyway. Only the flag works: debug.log_level in alacritty.toml
+# can raise the log level, never lower it under Warn.
+bindsym $mod+Return exec alacritty -q
 # Through close.sh: i3's kill, but eww's calendar popup ignores it, so on that one
 # it closes the popup through eww.
 bindsym $mod+q exec --no-startup-id ~/.i3rc/scripts/close.sh
