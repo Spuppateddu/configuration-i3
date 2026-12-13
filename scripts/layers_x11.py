@@ -121,6 +121,7 @@ class X11:
         xe.XShapeGetRectangles.argtypes = [c_void_p, Window, c_int, POINTER(c_int),
                                            POINTER(c_int)]
         xe.XShapeGetRectangles.restype = POINTER(XRectangle)
+        x.XSetWindowBackground.argtypes = [c_void_p, Window, c_ulong]
         x.XConnectionNumber.argtypes = [c_void_p]
         x.XPending.argtypes = [c_void_p]
         x.XNextEvent.argtypes = [c_void_p, POINTER(XEvent)]
@@ -241,14 +242,43 @@ class X11:
         if frame:
             self.x.XRaiseWindow(self.dpy, frame)
 
+    def set_black_background(self, win):
+        """Give the client window, and every window inside it, a black background.
+
+        Many apps (games, Wine, GL windows) have no background at all. Each time
+        such a window gets a new picture (mapped again, resized by a fullscreen
+        change, picom turning compositing back on) the X server fills it with
+        whatever is on the screen at that moment, and waits for the app to
+        paint. A frozen app never paints: every layer switch left one more copy
+        of the screen in it, the bar many times over. With a background the
+        server paints black first, by itself and before anyone else, so a live
+        app paints over it as before and a frozen one is just black."""
+        todo, seen = [win], 0
+        while todo and seen < 500:
+            w = todo.pop()
+            seen += 1
+            # Opaque black on a 32-bit (ARGB) window too. An InputOnly window
+            # answers BadMatch, which _ignore_errors drops.
+            self.x.XSetWindowBackground(self.dpy, w, 0xFF000000)
+            root, parent = Window(), Window()
+            children, n = POINTER(Window)(), c_uint()
+            if self.x.XQueryTree(self.dpy, w, byref(root), byref(parent),
+                                 byref(children), byref(n)) and children:
+                todo += [children[i] for i in range(n.value)]
+                self.x.XFree(children)
+
     def set_hidden(self, win, on):
         """Unmap (or map back) i3's frame around the window: nothing of it is
         drawn and it takes no click, while the client and i3's tree stay as
         they are (place, size, layer). i3 maps a frame only when its own idea of
         it changes, so it leaves ours unmapped; an UnmapNotify for a frame it
-        just counts and ignores."""
+        just counts and ignores. A window that will come back gets a black
+        background first (set_black_background): if it is frozen by then, it
+        shows black, not a copy of the screen."""
         frame = self.frame_of(win)
         if frame:
+            if on:
+                self.set_black_background(win)
             (self.x.XUnmapWindow if on else self.x.XMapWindow)(self.dpy, frame)
 
     def destroy(self, win):

@@ -323,6 +323,10 @@ class Layers:
             live = (w["layer"] == n or w["pinned"]) and not w["hidden"]
             self.x11.set_click_through(w["window"], not live)
             self.x11.set_inactive(w["window"], not live)
+            if (not live and w["fullscreen"]) or (live and w["layerfs"]):
+                # In or out of fullscreen the window gets a new picture: black
+                # if the app is frozen, not a copy of the screen (layers_x11).
+                self.x11.set_black_background(w["window"])
             if not live and w["fullscreen"]:
                 cmds.append(f"[con_id={w['con_id']}] fullscreen disable")
                 cmds.append(f"[con_id={w['con_id']}] mark --add layerfs_{w['con_id']}")
