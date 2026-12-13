@@ -28,9 +28,10 @@ $lavender: $peach;
 window { background: transparent; }
 
 // The bar carries the background, not the groups — one surface, not detached
-// panels floating over the desktop.
+// panels floating over the desktop. Solid #282828: the background of
+// best-linux-environment's default wallpaper, so the two meet with no seam.
 .bar {
-  background: rgba(40, 40, 40, 0.94);
+  background: #282828;
   padding: 0;
   min-height: 28px; // == the struts' distance in eww.yuck — change both
   color: $text;
@@ -312,9 +313,6 @@ menu, .menu, .context-menu, menuitem,
 // This machine's font size, git-ignored and written from best-linux-environment's
 // fonts.local. Last, so it wins; setup.sh creates it empty when it is missing.
 @import "size.local.scss";
-// The bar's colour, from best-linux-environment's BLE_BAR_COLOR (b-wallpaper
-// writes it, so it can follow the wallpaper). Git-ignored, seeded empty too.
-@import "color.local.scss";
 // The current workspace in i3's focused window colour, from BLE_PRIMARY_COLOR.
 // Git-ignored, seeded empty too.
 @import "focus.local.scss";

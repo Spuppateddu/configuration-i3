@@ -356,12 +356,12 @@ if command -v gsettings >/dev/null && gsettings list-schemas 2>/dev/null | grep 
     done
 fi
 
-# ── 4b. Per-machine font sizes and bar colour ──────────────────────────────
+# ── 4b. Per-machine font sizes and focus colour ──────────────────────────────
 # eww.scss and gtk.css import these unconditionally, and a missing scss import is
 # a compile error — so they exist, empty, whatever writes them. The GTK ones sit
 # beside the symlinks above, which is where GTK resolves a relative @import.
 step "Checking the per-machine font-size and colour overrides"
-for f in "$REPO/eww/size.local.scss" "$REPO/eww/color.local.scss" "$REPO/eww/focus.local.scss" \
+for f in "$REPO/eww/size.local.scss" "$REPO/eww/focus.local.scss" \
          "$HOME/.config/gtk-3.0/size.local.css" "$HOME/.config/gtk-4.0/size.local.css" \
          "$HOME/.config/gtk-3.0/retro.css"; do
     if [[ -e "$f" ]]; then
