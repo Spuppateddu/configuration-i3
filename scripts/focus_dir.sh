@@ -54,8 +54,12 @@ def room: (if $dir == "left" or $dir == "right" then ["splith", "tabbed"]
            else ["splitv", "stacked"] end) as $lay
   | any(steps[]; (.layout as $l | $lay | index($l))
                  and (if $dir == "left" or $dir == "up" then .i > 0 else .i < .n - 1 end));
-# The layer digit from the layer<N>_<con_id> mark, "" when there is none.
-def layer: [(.marks // [])[] | select(test("^layer[1-9]_[0-9]+$"))] | (first // "") | .[5:6];
+# The layer digit from the layer<N>_<con_id> mark, "" when there is none. Only
+# the mark with this con'"'"'s own id counts, as in layers.py layer_of(): a window
+# can keep a stale layer<N>_<old id> mark (its con id changed), and reading
+# that one put it in the wrong layer, so h/l found nothing to focus.
+def layer: (.id | tostring) as $id
+  | [(.marks // [])[] | select(test("^layer[1-9]_" + $id + "$"))] | (first // "") | .[5:6];
 def mid: { x: (.rect.x + .rect.width / 2), y: (.rect.y + .rect.height / 2) };
 # Forward axis and side axis for the direction, and the sign of "forward".
 def axes: if $dir == "left" or $dir == "right" then ["x", "y", "width", "height"]
