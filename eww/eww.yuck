@@ -4,7 +4,7 @@
 (deflisten wsmap :initial "{}" "$HOME/.i3rc/eww/scripts/workspaces.sh")
 (deflisten player :initial '{"status":"none","title":"","artist":"","display":"","blank":"","elapsed":"","left":"","pct":0}'
   "$HOME/.i3rc/eww/scripts/player.sh")
-(deflisten net :initial '{"kind":"off","label":"offline"}'
+(deflisten net :initial '{"kind":"off","label":"offline","vpn":"off","vpnname":""}'
   "$HOME/.i3rc/eww/scripts/network.sh")
 (deflisten vol :initial '{"level":0,"muted":false}'
   "$HOME/.i3rc/eww/scripts/volume.sh")
@@ -131,9 +131,18 @@
     (vsep)))
 
 (defwidget netseg []
-  (box :class "seg pad" :space-evenly false
+  (box :class "seg pad" :space-evenly false :spacing {scr.group}
     (label :class {net.kind == "off" ? "icon red" : "icon blue"}
-           :text {net.kind == "wifi" ? "󰖩" : net.kind == "eth" ? "󰈀" : "󰖪"})))
+           :text {net.kind == "wifi" ? "󰖩" : net.kind == "eth" ? "󰈀" : "󰖪"})
+    ;; Agliè VPN, hidden when off. Click swaps light <-> hard: it starts the other
+    ;; one and the NetworkManager hook stops this one (aglie-vpn.sh).
+    (eventbox :visible {net.vpn != "off"}
+              :onclick {net.vpn == "hard" ? "nmcli connection up Aglie-light &" : "nmcli connection up Aglie-hard &"}
+      (box :space-evenly false
+           :tooltip {net.vpn == "hard" ? "VPN hard: all traffic through Agliè (click for light)" : "VPN light: only Agliè through the VPN (click for hard)"}
+        ;; One colour for icon and text in every mode: the name tells the mode.
+        (label :class "icon vpn" :text "󰌾")
+        (label :class "val vpn" :text "VPN ${net.vpnname}")))))
 
 (defwidget volseg []
   ;; Scroll and right click cover the whole segment; only the icon mutes.
