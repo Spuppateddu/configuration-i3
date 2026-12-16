@@ -37,6 +37,7 @@
 #
 # Keys reach us as i3 tick events: numkey.sh runs
 #   i3-msg -t send_tick "layers view|send <n>" / "layers next|prev|send-output|pin|blank"
+# and goto_window.sh "layers goto <con_id>".
 #
 #   layers.py watch    the daemon (exec_always); exits at once if the mode is off
 #   layers.py enter    each monitor on layer 1; its other workspaces -> layers 2..9
@@ -452,6 +453,10 @@ class Layers:
         if len(words) < 2 or words[0] != "layers":
             return
         verb, arg = words[1], (words[2] if len(words) > 2 else "")
+        if verb == "goto":
+            if arg.isdigit():
+                self.goto(int(arg))
+            return
         output = focused_output(self.cmd)
         if output is None:
             return
@@ -526,6 +531,36 @@ class Layers:
         save_state(self.state)
         self.apply(output)
         self.publish()
+
+    def goto(self, con):
+        """Show the layer of this window, on its own monitor, and focus it. A layer
+        hidden by $mod+x shows again."""
+        def find():
+            return next(((o, w, m) for o, m in snapshot(self.cmd).items()
+                         for w in m["windows"] if w["con_id"] == con), None)
+        found = find()
+        if found is None:
+            # In the scratchpad or on a workspace not shown: i3's focus brings
+            # it here, and it joins the active layer.
+            self.cmd.command(f"[con_id={con}] focus")
+            found = find()
+            if found is None:
+                return
+            set_layer(self.cmd, con, self.active(found[0]))
+            found = find()
+        output, w, mon = found
+        n = self.active(output) if w["pinned"] else w["layer"] or self.active(output)
+        if w["hidden"]:
+            self.cmd.command("; ".join(
+                f"[con_id={x['con_id']}] unmark layerhide_{x['con_id']}"
+                for x in mon["windows"] if x["hidden"] and x["layer"] == w["layer"]))
+        if con in self.focus_history:
+            self.focus_history.remove(con)
+        self.focus_history.append(con)
+        self.view(output, n)
+        # Once more: apply() leaves the focus alone under a fullscreen window, and
+        # puts a pinned window behind the layer's last one.
+        self.cmd.command(f"[con_id={con}] focus")
 
     def focused_window(self, output):
         snap = snapshot(self.cmd)

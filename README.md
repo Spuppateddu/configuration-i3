@@ -333,6 +333,10 @@ How it works:
 - [`scripts/numkey.sh`](./scripts/numkey.sh) — the keys above. i3 keeps the
   first binding of a key, so a mode cannot rebind `$mod+1` from a `.local`
   file; the keys call this script, which checks the mode at each press.
+- [`scripts/goto_window.sh`](./scripts/goto_window.sh) — goes to a window by its X id,
+  in any desktop mode: workspace or layer, monitor, focus, pointer. It also brings back
+  a window hidden with `$mod+x` or `$mod+z`. A click on an agent's notification (tmux
+  repo, `agent_alert.sh`) uses it.
 - `~/.i3rc/85-layer-mode.local` — its presence is the mode (git-ignored, like
   `90-tiling-mode.local`). best-linux-environment's `BLE_I3_DESKTOP=layers`
   makes it the default.
@@ -508,6 +512,7 @@ into `screen.sh`'s tier table, or just `xrandr --output <o> --mode <smaller>`.
     ├── theme.sh               # alacritty dark/light toggle ($mod+Shift+t)
     ├── theme_lib.sh           # shared: find alacritty's config (sourced)
     ├── float.sh               # floating desktop: places new windows, snap keys, $mod+Shift+N
+    ├── goto_window.sh         # go to a window: workspace or layer, monitor, focus
     ├── desktop_mode.sh        # $mod+Control+space: float ↔ tile the whole desktop
     ├── set_background.sh      # solid Gruvbox-dark root window (feh, picom-safe)
     ├── window_mode.py         # $mod+r daemon: preview box, batched resize/move
