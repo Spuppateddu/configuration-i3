@@ -7,4 +7,5 @@ case "${DUNST_APP_NAME:-}" in player | desktop | theme) exit 0 ;; esac
 
 sound=/usr/share/sounds/Yaru/stereo/dialog-question.oga # yaru-theme-sound
 [[ -r "$sound" ]] || exit 0
-exec paplay "$sound"
+# Set here, or PipeWire reuses the last volume it saved for paplay. 65536 = 100%.
+exec paplay --volume="$((65536 * ${I3RC_SOUND_VOLUME:-70} / 100))" "$sound"
