@@ -23,7 +23,7 @@ Tiling, one `$mod+Control+space` away — every window takes a share of the scre
 - **Top bar:** [eww/](./eww/) — `eww.yuck` (layout/widgets), `eww.scss` (style), `scripts/` (data sources)
 - **Launcher themes:** [rofi/](./rofi/)
 - **Compositor:** [picom/picom.conf](./picom/picom.conf)
-- **Notifications:** [dunst/dunstrc](./dunst/dunstrc) — [dunst/sound.sh](./dunst/sound.sh) plays a sound for each one, except low urgency and key feedback (player, desktop, theme)
+- **Notifications:** [dunst/dunstrc](./dunst/dunstrc) — [dunst/sound.sh](./dunst/sound.sh) plays a sound for each one, except low urgency and key feedback (player, desktop, theme). `$mod+i` opens the oldest one, or closes it if it has nothing to open
 - **Music daemon:** [mpd/mpd.conf](./mpd/mpd.conf) + [ncmpcpp/config](./ncmpcpp/config) — started on demand by `mpd.socket`, never at login
 - **Scripts:** [scripts/](./scripts/) — bar launcher, power menu, media transport
 
@@ -513,6 +513,7 @@ into `screen.sh`'s tier table, or just `xrandr --output <o> --mode <smaller>`.
     ├── theme_lib.sh           # shared: find alacritty's config (sourced)
     ├── float.sh               # floating desktop: places new windows, snap keys, $mod+Shift+N
     ├── goto_window.sh         # go to a window: workspace or layer, monitor, focus
+    ├── notification_open.sh   # $mod+i: open the oldest notification, else close it
     ├── desktop_mode.sh        # $mod+Control+space: float ↔ tile the whole desktop
     ├── set_background.sh      # solid Gruvbox-dark root window (feh, picom-safe)
     ├── window_mode.py         # $mod+r daemon: preview box, batched resize/move

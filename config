@@ -130,6 +130,9 @@ bindsym Control+Shift+dollar exec --no-startup-id flameshot gui
 bindsym $mod+Shift+x exec --no-startup-id ~/.i3rc/scripts/lock.sh
 bindsym $mod+Shift+p exec --no-startup-id ~/.i3rc/scripts/powermenu.sh
 
+# Oldest notification: open it, or close it if it has nothing to open.
+bindsym $mod+i exec --no-startup-id ~/.i3rc/scripts/notification_open.sh
+
 # Music: full TUI, and a quick rofi folder picker that enqueues + shuffles.
 bindsym $mod+m        exec --no-startup-id alacritty -e ncmpcpp
 bindsym $mod+Shift+m  exec --no-startup-id ~/.i3rc/scripts/play_folder.sh

@@ -28,7 +28,8 @@
     frame_color = "#fe8019"
     gap_size = 6
     separator_color = frame
-    sort = yes
+    # Oldest on top, whatever the urgency: $mod+i (notification_open.sh) takes the top one.
+    sort = id
 
     # Same single family as ../config.
     font = Cascadia Code NF 10

@@ -333,6 +333,7 @@ If the top bar doesn't appear:
 | `$mod+Shift+s` | Screenshot (flameshot) |
 | `$mod+Shift+x` | Lock screen |
 | `$mod+Shift+p` | Power menu |
+| `$mod+i` | Oldest notification: open it, or close it if it has nothing to open |
 | `$mod+m` | Music TUI (ncmpcpp) |
 | `$mod+Shift+m` | Pick a folder → shuffle play |
 | `$mod+f` | Fullscreen |
