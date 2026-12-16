@@ -17,6 +17,7 @@ TITLE_W=40    # overridden per density tier by layout_w below
 SEP="   •   "
 FRAMES=6      # scroll frames between metadata refreshes
 TICK=0.3
+MAX_LEN_US=$((24 * 3600 * 1000000))        # a longer track is a live stream
 
 PLAYER="" STATUS="none" TITLE="" ARTIST="" POS="" LEN=""
 SRC="" OFFSET=0 SCROLL=0 TEXT="" BLANK=""
@@ -57,6 +58,8 @@ fetch() {
     POS_US=${POS%%.*}; LEN_US=${LEN%%.*}
     [[ $POS_US =~ ^[0-9]+$ ]] || POS_US=0
     [[ $LEN_US =~ ^[0-9]+$ ]] || LEN_US=0
+    # Firefox gives a live stream a fake length of 292,000 years: same as none.
+    [ "$LEN_US" -le "$MAX_LEN_US" ] || LEN_US=0
     now_us; POS_AT=$NOW
 
     local text="$TITLE"
