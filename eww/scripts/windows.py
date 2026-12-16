@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Window counters for the bar: per output, how many windows on its visible
 # workspace you can click right now, and how many there are in all.
-# Shape: {"eDP-1": {"vis": 2, "all": 3}, ...}
+# Shape: {"eDP-1": {"vis": 2, "all": 3, "focused": true}, ...}
+# `focused`: this monitor has the focus, so the bar can colour its chip by it.
 #
 # "Visible" means clickable: some part of the window, at least MIN_PX x MIN_PX,
 # is not covered by a window above it. A sliver — a few pixels, a bit of border
@@ -194,6 +195,7 @@ def state():
     if tree is None or wss is None:
         return {}
     shown = {w["name"]: w["output"] for w in wss if w.get("visible")}
+    focused = next((w["output"] for w in wss if w.get("focused")), None)
     layers = active_layers()
     out = {}
     for o in tree.get("nodes", []):
@@ -202,6 +204,7 @@ def state():
                 if ws.get("type") == "workspace" and shown.get(ws["name"]) == o["name"]:
                     out[o["name"]] = count(
                         ws, None if layers is None else layers.get(o["name"], 1))
+                    out[o["name"]]["focused"] = o["name"] == focused
     return out
 
 

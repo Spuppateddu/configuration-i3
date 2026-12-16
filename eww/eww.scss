@@ -58,7 +58,8 @@ window { background: transparent; }
 // A square chip behind the window counter and the free text, so any text
 // colour reads on the bar. Two boxes, `.second` holds "1/", `.first` holds
 // "2 text", but focus.local.scss gives both the same background, so it reads
-// as one chip of one colour. These are fallbacks.
+// as one chip of one colour, and swaps its two colours under `.unfocused` (a
+// monitor without the focus). These are fallbacks.
 .barchip { margin-left: 6px; }
 .chip {
   background: $mantle;
