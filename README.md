@@ -23,7 +23,7 @@ Tiling, one `$mod+Control+space` away — every window takes a share of the scre
 - **Top bar:** [eww/](./eww/) — `eww.yuck` (layout/widgets), `eww.scss` (style), `scripts/` (data sources)
 - **Launcher themes:** [rofi/](./rofi/)
 - **Compositor:** [picom/picom.conf](./picom/picom.conf)
-- **Notifications:** [dunst/dunstrc](./dunst/dunstrc)
+- **Notifications:** [dunst/dunstrc](./dunst/dunstrc) — [dunst/sound.sh](./dunst/sound.sh) plays a sound for each one, except low urgency and key feedback (player, desktop, theme)
 - **Music daemon:** [mpd/mpd.conf](./mpd/mpd.conf) + [ncmpcpp/config](./ncmpcpp/config) — started on demand by `mpd.socket`, never at login
 - **Scripts:** [scripts/](./scripts/) — bar launcher, power menu, media transport
 
@@ -491,7 +491,7 @@ into `screen.sh`'s tier table, or just `xrandr --output <o> --mode <smaller>`.
 ├── gtk/{gtk.css,settings.ini} # GTK menu theming (nm-applet, blueman tray menus)
 ├── rofi/{config,launcher,powermenu}.rasi
 ├── picom/picom.conf
-├── dunst/dunstrc
+├── dunst/{dunstrc,sound.sh} # notifications, and the sound they play
 ├── mpd/mpd.conf
 ├── ncmpcpp/config
 └── scripts/

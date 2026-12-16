@@ -114,6 +114,7 @@ PACKAGES=(
     # Papirus is named by rofi/dunst, Yaru by gtk/settings.ini. Yaru is only
     # missing on a minimal install, where tray menus fall back to hicolor.
     papirus-icon-theme yaru-theme-icon
+    yaru-theme-sound         # dunst/sound.sh plays one of its sounds
     curl unzip xz-utils
     iw
     x11-xserver-utils x11-xkb-utils

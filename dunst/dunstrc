@@ -77,3 +77,8 @@
     foreground = "#fb4934"
     frame_color = "#fb4934"
     timeout = 0
+
+# Every notification runs the script; it decides which ones stay silent.
+[sound]
+    summary = "*"
+    script = ~/.i3rc/dunst/sound.sh
