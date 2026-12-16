@@ -604,6 +604,15 @@ class Layers:
                 if cid in self.focus_history:
                     self.focus_history.remove(cid)
                 self.focus_history.append(cid)
+                if layer is None:
+                    # Back from the scratchpad (b-blank's $mod+z): it joins the
+                    # active layer now, not the one shown at the next switch.
+                    set_layer(self.cmd, cid, n)
+                    self.publish()
+                if me["pinned"] and not any(w["fullscreen"] for w in snap[out]["windows"]) \
+                        and me["window"] not in self.pinned.get(out, ()):
+                    # A pinned window we did not know yet: on top from now on.
+                    self.pinned.setdefault(out, []).append(me["window"])
                 return
             # Keyboard (focus_dir.sh) or an app put the focus on another layer:
             # send it back to the active one.
