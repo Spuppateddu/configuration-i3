@@ -23,7 +23,8 @@ exec --no-startup-id xss-lock --transfer-sleep-lock -- ~/.i3rc/scripts/lock.sh -
 exec_always --no-startup-id ~/.i3rc/scripts/restart_picom.sh
 # Second -config = this machine's font size (git-ignored, from
 # best-linux-environment's fonts.local). Later file wins; a missing one is fine.
-exec_always --no-startup-id dunst -config ~/.i3rc/dunst/dunstrc -config ~/.i3rc/dunst/size.local.conf
+# Third = its two colours on the frames: `-config` turns dunstrc.d/ off, so name it.
+exec_always --no-startup-id dunst -config ~/.i3rc/dunst/dunstrc -config ~/.i3rc/dunst/size.local.conf -config ~/.config/dunst/dunstrc.d/50-focus.local.conf
 # Wallpaper via b-wallpaper, else the Gruvbox dark root. Uses feh (not xsetroot): picom
 # composites the _XROOTPMAP_ID pixmap, which only feh updates. See the script.
 exec_always --no-startup-id ~/.i3rc/scripts/set_background.sh
