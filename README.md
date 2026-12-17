@@ -156,12 +156,14 @@ The keys never touch the window directly. Every key in the mode is a `nop`, and
 `window_mode.py` — one daemon, started by `exec_always` — receives each press as
 an i3 **binding event**: no process is spawned, so a held key at 50 repeats/s is
 kept up with instead of queueing a 40ms script per press behind it. On each
-press the daemon moves a translucent box showing where the frame will be; the
+press the daemon moves a thick frame showing where the window will be; the
 real `resize`/`move` is sent once the keys pause (80ms), and at most every 250ms
 while a key is held. So the app re-lays out and picom repaints a few times per
-gesture rather than fifty times a second, and the box doubles as the mode cue.
+gesture rather than fifty times a second, and the frame doubles as the mode cue:
+10px instead of the normal 3px border (`I3RC_MODE_FRAME_PX`), drawn over the
+window so the app itself is not resized. A tiled window gets the same frame.
 Tiled windows go the same way with i3's own `resize`, batched into one command.
-Step is 20px per press (`I3RC_MODE_STEP_PX`), and the daemon reads the box's
+Step is 20px per press (`I3RC_MODE_STEP_PX`), and the daemon reads the frame's
 colour from the last `client.focused` line, `*.local` included.
 
 Every window wears the same 3px border, focused or not: focus changes only its
@@ -519,7 +521,7 @@ into `screen.sh`'s tier table, or just `xrandr --output <o> --mode <smaller>`.
     ├── notification_open.sh   # $mod+i: open the oldest notification, else close it
     ├── desktop_mode.sh        # $mod+Control+space: float ↔ tile the whole desktop
     ├── set_background.sh      # solid Gruvbox-dark root window (feh, picom-safe)
-    ├── window_mode.py         # $mod+r daemon: preview box, batched resize/move
+    ├── window_mode.py         # $mod+r daemon: preview frame, batched resize/move
     ├── launch_here.py         # $mod+space apps open on the workspace rofi was opened on
     ├── restart_kbd.sh         # key repeat + Caps→Ctrl, re-applied on hotplug
     └── restart_xbanish.sh     # hide pointer while typing, show on mouse move
