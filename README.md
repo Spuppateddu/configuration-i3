@@ -293,7 +293,9 @@ A **hidden** layer (`$mod+x`, through best-linux-environment's `b-blank`) keeps 
 windows where they are: their i3 frames are only unmapped, so nothing shows, no
 click lands and no key reaches them. The layer stays in the bar, and the window
 counter shows them in the total only (`0/2`), so you can see something is hidden.
-`$mod+x` on that layer shows them again.
+`$mod+x` on that layer shows them again. A **fullscreen** window stays fullscreen
+while hidden: it waits on a workspace of its own, `off-layers-<con_id>`, which the bar
+does not show. So a YouTube video or a game comes back exactly as you left it.
 
 Snapping (a new window's spot, `$mod+r` moves and resizes, `float.sh`,
 `window_mode.py`) and `$mod+h/j/k/l` see only the active layer and the pinned

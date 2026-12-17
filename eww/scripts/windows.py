@@ -20,7 +20,8 @@
 # mark layer<N>_<con_id>, the active layer of each output is in layers.py's
 # state file, and layers.py's ticks are an event here too. A window hidden by
 # $mod+x there (mark layerhide_<con_id>) counts in "all" but is never visible
-# and covers nothing, so the bar says 0/2: something is hidden.
+# and covers nothing, so the bar says 0/2: something is hidden. One hidden in
+# fullscreen waits on a workspace of its own, off-layers-<con_id>: it counts too.
 import json
 import os
 import re
@@ -36,6 +37,7 @@ POLL_S = 1.0
 
 LAYER_FILE = os.environ.get("I3RC_LAYER_FILE",
                             os.path.expanduser("~/.i3rc/85-layer-mode.local"))
+PARK_PREFIX = "off-layers-"   # same as layers.py
 LAYER_MARK = re.compile(r"^layer([1-9])_(\d+)$")
 
 
@@ -161,8 +163,9 @@ def hidden(con):
     return f"layerhide_{con['id']}" in con.get("marks", ())
 
 
-def count(ws, layer=None):
-    """layer: the active layer in the layer desktop, else None (every window).
+def count(ws, layer=None, parked=()):
+    """parked: the workspaces of hidden fullscreen windows on this monitor.
+    layer: the active layer in the layer desktop, else None (every window).
     A window with no layer mark yet counts as the active layer, as layers.py
     will put it there."""
     def live(con):
@@ -172,7 +175,7 @@ def count(ws, layer=None):
         return layer is None or all(layer_of(w) in (None, layer) or w.get("sticky")
                                     for w in leaves(con))
 
-    allw = [w for w in leaves(ws) if live(w)]
+    allw = [w for c in (ws, *parked) for w in leaves(c) if live(w)]
     area = ws["rect"]
     fs = [w for w in allw if w.get("fullscreen_mode") == 1 and not hidden(w)]
     if fs:
@@ -200,10 +203,13 @@ def state():
     out = {}
     for o in tree.get("nodes", []):
         for content in o.get("nodes", []):
+            parked = [] if layers is None else [
+                ws for ws in content.get("nodes", [])
+                if (ws.get("name") or "").startswith(PARK_PREFIX)]
             for ws in content.get("nodes", []):
                 if ws.get("type") == "workspace" and shown.get(ws["name"]) == o["name"]:
                     out[o["name"]] = count(
-                        ws, None if layers is None else layers.get(o["name"], 1))
+                        ws, None if layers is None else layers.get(o["name"], 1), parked)
                     out[o["name"]]["focused"] = o["name"] == focused
     return out
 
