@@ -309,11 +309,14 @@ the active layer only. On an empty layer no window is focused: the keyboard goes
 to an invisible 1x1 window, so every border shows the unfocused colour.
 
 A **fullscreen** window (a game, a video) works as usual in its layer. Leave
-that layer and it drops out of fullscreen, still in sight; come back and it is
-fullscreen again. A pinned window is live on every layer, so a pinned
+that layer and it goes out of sight, still fullscreen, so you see the other
+layers; come back and it is as you left it, a YouTube video in fullscreen too.
+It waits on an `off-layers-<con_id>` workspace, like one hidden with `$mod+x`. If
+it leaves fullscreen while away (the video ends), it shows again behind the
+active layer. A pinned window is live on every layer, so a pinned
 fullscreen window stays fullscreen whatever layer you show. To get the other layers back, leave
-fullscreen (`$mod+f`), or unpin it (`$mod+Shift+a`): it then drops out of
-fullscreen when you leave its layer, like any other window.
+fullscreen (`$mod+f`), or unpin it (`$mod+Shift+a`): it then goes out of sight
+when you leave its layer, like any other fullscreen window.
 A pinned window does **not** go over a fullscreen window of the active layer:
 the game or video keeps the whole monitor, and the pinned window is back on top
 when fullscreen ends. A borderless window that only fills the screen is not

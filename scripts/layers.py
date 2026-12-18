@@ -8,6 +8,11 @@
 # mouse clicks go through them (layers_x11.py). So a terminal on layer 2 can sit
 # beside the Firefox of layer 1, with Firefox still readable.
 #
+# Except a fullscreen window: when its layer is not active (or is hidden) it waits
+# on a workspace of its own, off-layers-<con_id>, never shown. It stays fullscreen
+# there, and comes back as it was. Taken out of fullscreen, Firefox also ends the
+# page's own (a YouTube video), and nothing can give that back.
+#
 # A pinned window is in every layer: it stays live whatever layer is active
 # ($mod+Shift+a, "layers pin"), and on top of every other window. The pin is
 # i3's own `sticky` flag, so it survives a restart, and a sticky window (the
@@ -21,18 +26,15 @@
 # Not over a fullscreen window of the active layer: a game or a video keeps the
 # whole monitor.
 #
-# State lives in i3 itself, so it survives `i3-msg restart`:
+# State lives in i3 itself, so it survives `i3-msg restart` (the con ids change
+# then: adopt_old_marks):
 #   mark layer<N>_<con_id>   the window's layer
-#   mark layerfs_<con_id>    we took this window out of fullscreen because its
-#                            layer is not active; it goes back when it is
+#   mark layerfs_<con_id>    left by an older version, which took a window out of
+#                            fullscreen when its layer was not active; still read,
+#                            so that window goes back to fullscreen with its layer
 #   mark layerhide_<con_id>  hidden by $mod+x (b-blank -> "layers blank"): its
 #                            frame is unmapped, nothing shows and nothing
 #                            takes the focus until $mod+x on that layer again.
-#                            A fullscreen one waits on a workspace of its own,
-#                            off-layers-<con_id>, never shown: it stays
-#                            fullscreen there. Taken out of fullscreen, Firefox
-#                            also ends the page's own (a YouTube video), and
-#                            nothing can give that back.
 # plus, in <runtime_dir>/i3rc-layers.json, the active layer of each monitor and
 # its layer history (the layers viewed there, least recent first).
 #
@@ -67,7 +69,7 @@ LAYER_FILE = os.environ.get("I3RC_LAYER_FILE",
 DEBUG = os.environ.get("I3RC_LAYERS_DEBUG") == "1"
 LAYERS = range(1, 10)
 VOID_CLASS = "i3rc-layer-void"   # layers_x11.create_void's window: never a layer window
-# A hidden fullscreen window waits on workspace off-layers-<con_id>, one each: i3
+# A fullscreen window out of view waits on workspace off-layers-<con_id>, one each: i3
 # allows one fullscreen window per workspace. The bar skips every off-* workspace.
 PARK_PREFIX = "off-layers-"
 OUR_MARK = re.compile(r"^layer(fs|hide|[1-9])_\d+$")
@@ -233,7 +235,7 @@ def snapshot(ipc):
     """{output: {"workspace": ws con, "others": [ws cons], "windows": [info]}}
 
     The visible workspace's windows are listed, and the parked ones of that monitor
-    (hidden in fullscreen, PARK_PREFIX); "others" are the rest of the workspaces
+    (fullscreen and out of view, PARK_PREFIX); "others" are the rest of the workspaces
     on that monitor, which `enter` folds into the visible one."""
     visible = {w["output"]: w["name"] for w in ipc.request(GET_WORKSPACES) if w["visible"]}
     out = {}
@@ -269,11 +271,32 @@ def snapshot(ipc):
     return out
 
 
+def adopt_old_marks(ipc):
+    """`i3-msg restart` keeps the marks but gives every window a new con id, so a
+    mark then ends in the old id. Write the layer (and layerfs) again with the new
+    one: without this every window would join the active layer, and a parked game
+    of layer 2 would cover layer 1. layerhide is dropped: hidden windows show."""
+    cmds = []
+    for con in all_windows(ipc.tree()):
+        cid = con["id"]
+        old = [m for m in con.get("marks", ())
+               if OUR_MARK.match(m) and not m.endswith(f"_{cid}")]
+        kinds = [m.rsplit("_", 1)[0] for m in old]
+        layer = next((k for k in reversed(kinds) if k[5:].isdigit()), None)
+        cmds += [f"[con_id={cid}] unmark {m}" for m in old]
+        if layer and layer_of(con) is None:
+            cmds.append(f"[con_id={cid}] mark --add {layer}_{cid}")
+        if "layerfs" in kinds:
+            cmds.append(f"[con_id={cid}] mark --add layerfs_{cid}")
+    if cmds:
+        ipc.command("; ".join(cmds))
+
+
 def leave_parked(ipc):
     """Never show a parking workspace. After `i3-msg restart` i3 may open on one:
     go to the monitor's normal workspace, or, with none, make this one normal.
-    The window ids are new then, so nothing is hidden any more and apply() brings
-    the parked windows back."""
+    Nothing is hidden any more then (adopt_old_marks), and apply() brings back the
+    parked windows of the active layer."""
     wss = ipc.request(GET_WORKSPACES)
     names = {w["name"] for w in wss}
     focused = next((w["output"] for w in wss if w["focused"]), None)
@@ -339,7 +362,7 @@ class Layers:
         if mon is None:
             return
         n = self.active(output)
-        cmds = []
+        cmds, unparks = [], []
         wins = mon["windows"]
         for w in wins:
             self.known[w["con_id"]] = w["window"]
@@ -353,12 +376,15 @@ class Layers:
                 # Opened while the daemon was down: it joins the active layer.
                 w["layer"] = n
                 set_layer(self.cmd, w["con_id"], n)
-            unpark = w["parked"] and not w["hidden"]
+            live = (w["layer"] == n or w["pinned"]) and not w["hidden"]
+            # Parked and no longer fullscreen (the video ended while its layer was
+            # away): back in sight too, behind the active layer.
+            unpark = w["parked"] and not w["hidden"] and (live or not w["fullscreen"])
             if unpark:
-                cmds.append(f"[con_id={w['con_id']}] move container to workspace "
-                            f'"{mon["workspace"]["name"]}"')
+                unparks.append(f"[con_id={w['con_id']}] move container to workspace "
+                               f'"{mon["workspace"]["name"]}"')
                 w["parked"] = False
-            elif w["hidden"] and w["fullscreen"] and not w["parked"]:
+            elif not live and w["fullscreen"] and not w["parked"]:
                 # It stays fullscreen, out of sight. i3 makes the workspace on
                 # the focused monitor, so it is sent to the window's own.
                 self.x11.set_black_background(w["window"])
@@ -374,26 +400,21 @@ class Layers:
             elif w["window"] in self.hidden:
                 self.x11.set_hidden(w["window"], False)
                 self.hidden.discard(w["window"])
-            live = (w["layer"] == n or w["pinned"]) and not w["hidden"]
             self.x11.set_click_through(w["window"], not live)
             self.x11.set_inactive(w["window"], not live)
             if unpark and live and w["fullscreen"]:
                 # Nothing below focuses a window when one is fullscreen.
-                cmds.append(f"[con_id={w['con_id']}] focus")
-            if w["parked"]:
-                continue
-            if (not live and w["fullscreen"]) or (live and w["layerfs"]):
-                # In or out of fullscreen the window gets a new picture: black
-                # if the app is frozen, not a copy of the screen (layers_x11).
+                unparks.append(f"[con_id={w['con_id']}] focus")
+            if live and w["layerfs"]:
+                # Into fullscreen the window gets a new picture: black if the
+                # app is frozen, not a copy of the screen (layers_x11).
                 self.x11.set_black_background(w["window"])
-            if not live and w["fullscreen"]:
-                cmds.append(f"[con_id={w['con_id']}] fullscreen disable")
-                cmds.append(f"[con_id={w['con_id']}] mark --add layerfs_{w['con_id']}")
-                w["fullscreen"] = False
-            elif live and w["layerfs"]:
                 cmds.append(f"[con_id={w['con_id']}] fullscreen enable")
                 cmds.append(f"[con_id={w['con_id']}] unmark layerfs_{w['con_id']}")
                 w["fullscreen"] = True
+        # The windows that leave go first: i3 allows one fullscreen window per
+        # workspace, and takes the old one out of fullscreen when another arrives.
+        cmds += unparks
         self.x11.flush()
 
         # A fullscreen window of the active layer already covers the monitor, and
@@ -798,6 +819,7 @@ def cmd_watch():
     cmd, events = Ipc(), Ipc()
     x11 = X11()
     remove_stale_voids(cmd, x11)
+    adopt_old_marks(cmd)
     leave_parked(cmd)
     layers = Layers(cmd, x11)
 
